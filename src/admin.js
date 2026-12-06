@@ -1,4 +1,4 @@
-import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, first, sum, since, errText, must, notConfigured, requireLogin, logout } from './lib.js';
+import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton } from './lib.js';
 
 const root = $('root');
 const D = { settings: null, services: [], staff: [], pending: [], approved: [], open: [], closed: [], report: [] };
@@ -182,7 +182,7 @@ async function refresh() {
 (async () => {
   if (!configured) return notConfigured(root);
   const session = await requireLogin(root, 'Yönetim girişi');
-  $('out').hidden = false; $('out').onclick = logout;
+  $('out').hidden = false; $('out').onclick = logout; passwordButton($('out').parentElement);
   const adm = await sb.from('admins').select('user_id').eq('user_id', session.user.id).maybeSingle();
   if (!adm.data) {
     root.innerHTML = '<div class="box login"><h3>Bu hesabın yönetim yetkisi yok</h3><p>Yönetici hesabı README dosyasındaki adımla tanımlanır.</p></div>';

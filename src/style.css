@@ -22,7 +22,7 @@ a{color:inherit}
 .nav{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:15px}
 .nav a{text-decoration:none;opacity:.9}
 .nav a:hover{opacity:1;text-decoration:underline}
-.views{margin-left:auto;display:flex;gap:4px;background:rgba(255,255,255,.12);padding:4px;border-radius:999px}
+.views{margin-left:auto;display:flex;gap:6px;background:rgba(255,255,255,.12);padding:4px;border-radius:999px}
 .views a{padding:6px 12px;border-radius:999px;text-decoration:none;font-size:14px;font-weight:700}
 .views a.on{background:#fff;color:#111}
 .hero{background:var(--ox);color:#fff;padding-bottom:0}

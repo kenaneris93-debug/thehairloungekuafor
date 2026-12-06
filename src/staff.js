@@ -1,4 +1,4 @@
-import { sb, configured, $, tl, esc, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout } from './lib.js';
+import { sb, configured, $, tl, esc, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton } from './lib.js';
 
 const root = $('root');
 let me = null, services = [], tickets = [], appts = [], picked = [], fromAppt = null;
@@ -91,7 +91,7 @@ async function refresh() {
 (async () => {
   if (!configured) return notConfigured(root);
   await requireLogin(root, 'Çalışan girişi');
-  $('out').hidden = false; $('out').onclick = logout;
+  $('out').hidden = false; $('out').onclick = logout; passwordButton($('out').parentElement);
   const { data: sid, error } = await sb.rpc('claim_staff');
   if (error || !sid) {
     root.innerHTML = '<div class="box login"><h3>Hesabınız bir çalışana bağlı değil</h3><p>Yönetimin, Ayarlar > Çalışanlar bölümünde sizin e-posta adresinizi girmesi gerekiyor. Sonra tekrar giriş yapın.</p></div>';

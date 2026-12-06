@@ -305,7 +305,10 @@ grant select (email, user_id) on public.staff to authenticated;
 -- Fonksiyon yetkileri
 revoke execute on function public.approve_appointment(uuid), public.close_ticket(uuid, text, jsonb),
   public.revenue_report(timestamptz, timestamptz),
-  public.open_ticket(text, text, boolean, jsonb, uuid), public.claim_staff() from anon;
+  public.open_ticket(text, text, boolean, jsonb, uuid), public.claim_staff() from public, anon;
+grant execute on function public.approve_appointment(uuid), public.close_ticket(uuid, text, jsonb),
+  public.revenue_report(timestamptz, timestamptz),
+  public.open_ticket(text, text, boolean, jsonb, uuid), public.claim_staff() to authenticated;
 grant execute on function public.busy_slots(date, date), public.request_appointment(text, text, uuid, uuid, date, time, boolean)
   to anon, authenticated;
 

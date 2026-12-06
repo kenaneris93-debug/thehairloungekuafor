@@ -73,3 +73,28 @@ export async function requireLogin(root, title) {
 }
 
 export async function logout() { await sb.auth.signOut(); location.reload(); }
+
+// Üst menüye "Şifre" düğmesi: giriş yapan kişi kendi şifresini değiştirir.
+export function passwordButton(host) {
+  const b = document.createElement('button');
+  b.className = 'btn sm'; b.textContent = 'Şifre'; b.style.cssText = 'background:transparent;color:#fff;border:1px solid #fff';
+  host.prepend(b);
+  b.onclick = () => {
+    if ($('pwd')) { $('pwd').remove(); return; }
+    const f = document.createElement('form');
+    f.id = 'pwd'; f.className = 'box login';
+    f.innerHTML = `<h3>Şifre değiştir</h3>
+      <label for="np1">Yeni şifre (en az 8 karakter)</label><input id="np1" type="password" autocomplete="new-password" minlength="8" required>
+      <label for="np2">Yeni şifre (tekrar)</label><input id="np2" type="password" autocomplete="new-password" minlength="8" required>
+      <button class="btn" type="submit">Kaydet</button><p class="err" id="pmsg"></p>`;
+    document.querySelector('main').prepend(f);
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      if ($('np1').value !== $('np2').value) { $('pmsg').textContent = 'Şifreler aynı değil.'; return; }
+      const { error } = await sb.auth.updateUser({ password: $('np1').value });
+      if (error) { $('pmsg').textContent = errText(error); return; }
+      f.innerHTML = '<h3>Şifren değiştirildi.</h3>';
+      setTimeout(() => f.remove(), 2500);
+    });
+  };
+}
