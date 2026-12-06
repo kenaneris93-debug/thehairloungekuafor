@@ -1,0 +1,80 @@
+# The Hair Lounge: çalışma notları ve yapılacaklar
+
+Son güncelleme: 6 Aralık 2026. Bir sonraki oturumda buradan devam edilir.
+
+## Canlı sistem
+
+| Ne | Nerede |
+|---|---|
+| Müşteri sitesi | https://thehairloungekuafor.netlify.app |
+| Yönetim paneli | https://thehairloungekuafor.netlify.app/yonetim/ |
+| Çalışan paneli | https://thehairloungekuafor.netlify.app/calisan/ |
+| Kod | GitHub: kenaneris93-debug/thehairloungekuafor (main dalı) |
+| Barındırma | Netlify, site kimliği `f2c7fc63-8ee2-4dbb-99d9-29c92c476062` (GitHub'a bağlı değil; zip ile yükleniyor) |
+| Veritabanı ve giriş | Supabase, proje `kvvzmktpxltkkzdxviwb` |
+
+Supabase'de yönetici e-postası tanımlı, giriş site_url'i netlify.app adresi. İzinli yönlendirme adreslerine `https://thehairloungekuafor.com/**` şimdiden eklendi.
+
+Canlıda 6 Aralık itibarıyla sistem kullanılmış durumda: 1 randevu onaylanmış ve Nakit ile kapatılmış.
+
+## Özellikler (bitti)
+
+- Müşteri sitesi:
+  - Hakkımızda, hizmet ve fiyat listesi, ekip, adres ve harita, çalışma saatleri.
+  - İki telefon: Kenan Eriş 0534 (WhatsApp + arama), Gökhan Öztokcan 0537.
+  - Online randevu talebi. Yönetim onaylamadan randevu kesinleşmez.
+  - KVKK aydınlatma metni ve onay kutuları.
+  - Altbilgide "Kenan Eriş tarafından yapıldı".
+- Yönetim paneli sekmeleri:
+  - **Kasa:**
+    - Onay bekleyen talepler.
+    - Açık adisyonlar: fiyat değiştirilebilir, Nakit/Kart ile kapatılır. Yanlış açılan adisyon silinebilir.
+    - Kapıdan gelen müşteri için "Aç ve kapat · Nakit/Kart".
+  - **Ciro:** berber bazında ve salon toplamı; gün, hafta ve ay.
+  - **Randevular:**
+    - Günlük/haftalık takvim: randevu ekle, düzenle, sil.
+    - Randevudan "Adisyonu kapat" (ücret, Nakit/Kart). Ciro randevunun berberine yazılır.
+  - **Müşteriler:** arama, geliş sayısı, toplam harcama, geçmiş, WhatsApp. KVKK silme ile ad ve telefon silinir, ciro korunur.
+  - **Ayarlar:** adres, telefonlar, Instagram, yorum linki, mesaj şablonu, salon saatleri, berberler (isim, saat, izin günü, e-posta), hizmetler ve fiyatlar.
+- Çalışan paneli:
+  - Kendi takvimi, kendi randevuları, adisyon açma, kendi cirosu.
+  - Adisyonu sadece yönetim kapatır.
+- Adisyon kapanınca hazır WhatsApp memnuniyet mesajı çıkar, gönder tuşuna yönetim basar. Mesaj, paneli açan cihazdaki WhatsApp'tan gider. Salon hattı 0534; karar böyle kaldı.
+
+## Senden beklenenler
+
+1. **Berberler:** Ayarlar'da "Yeni çalışan" adlı boş bir kayıt duruyor ve **müşteri sitesinde berber olarak görünüyor**. Adını düzelt ya da sil.
+2. **Çalışan girişleri:**
+   - Her berberin e-postasını Ayarlar'daki berber satırına yaz.
+   - Supabase'de o e-postayla kullanıcı açılması gerekiyor. Bunu bir sonraki oturumda Claude yapar, e-postaları vermen yeterli.
+   - Berber /calisan adresinden giriş yapınca hesabı kendiliğinden bağlanır.
+3. **Instagram adresi:** Ayarlar'da boş.
+4. **Ticari unvan:** KVKK metninde veri sorumlusu olarak yazılmalı. Vergi levhasındaki unvan.
+5. **Yorum linki:** Şu an Google Haritalar'daki yorum listesi linki var. İşletme profilindeki "Yorum iste" düğmesinden alınan `https://g.page/r/.../review` linki daha iyi, çünkü doğrudan yıldız verme ekranını açar. Ayarlar'a yapıştırman yeterli.
+6. **WhatsApp Business:** 0534'ü WhatsApp Business'a geçirmen önerildi. Ücretsiz; profilde salon adı, logo ve saatler görünür.
+7. **Alan adı:** thehairloungekuafor.com henüz alınmadı. Netlify'dan ya da TL fatura gerekiyorsa İsimtescil'den alınabilir.
+8. **Erişim anahtarları (token):** Netlify ve Supabase token'ları kurulum ve güncellemeler için Claude'un ortamında kayıtlı. **Bütün işler bitene kadar silme**, yoksa Claude güncelleme yükleyemez. İş bitince ikisini de sil: Netlify > User settings > Applications ve Supabase > Account > Access Tokens.
+
+## Alan adı alınınca yapılacaklar (Claude yapar)
+
+1. Netlify sitesine `thehairloungekuafor.com` ve `www.thehairloungekuafor.com` eklenir.
+2. DNS bağlantısı:
+   - Alan adı Netlify'dan alındıysa DNS kendiliğinden ayarlanır.
+   - Başka firmadan alındıysa o firmanın panelinde Netlify'ın verdiği nameserver'lar girilir, ya da A/CNAME kayıtları eklenir. Bu adımı kullanıcı yapar, Claude kayıtları söyler.
+3. SSL sertifikası (https) Netlify'da otomatik gelir. Birincil adres .com yapılır, netlify.app adresi .com'a yönlenir.
+4. Supabase Auth ayarlarında site_url `https://thehairloungekuafor.com` yapılır. İzinli adreslerde .com zaten var.
+5. Sitedeki bağlantılar ve PWA manifestleri kontrol edilir, telefonlara yeniden "Ana ekrana ekle" yapılır.
+
+## Önerilen sonraki geliştirmeler (sırayla)
+
+1. **Yeni randevu talebi bildirimi:** Şu an talep gelince kimseye haber gitmiyor; panele bakmak gerekiyor. Öneri: Telegram botu ile anlık bildirim (ücretsiz).
+2. **İndirim raporu:** Ciro ekranında liste fiyatı ile tahsil edilen arasındaki fark.
+3. **Dışa aktarma ve yedek:** Ayda bir Excel/CSV dışa aktarma. Supabase'in ücretsiz planında otomatik yedek yok.
+4. **Netlify'ı GitHub'a bağlamak:** Böylece her değişiklik otomatik yayınlanır.
+
+## Teknik notlar (geliştirici için)
+
+- Veritabanı şeması: `supabase/schema.sql`. Tekrar çalıştırılabilir; canlıya Supabase Management API ile uygulanıyor.
+- Testler: `npm run test:db` (yerel PostgreSQL 16; `PGHOST`, `PGPORT`, `PGUSER` ayarlanır).
+- Derleme: `npx vite build --mode production` (`.env.production` içinde herkese açık URL ve anon anahtar var). `dist` klasörü zip'lenip Netlify deploy API'sine gönderilir.
+- service_role ya da gizli anahtar hiçbir dosyaya yazılmaz.
