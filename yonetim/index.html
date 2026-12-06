@@ -27,6 +27,25 @@
       <div class="box"><h3>Onay bekleyen randevular</h3><div id="pend"></div></div>
       <div class="box"><h3>Açık adisyonlar</h3><div id="allOpen"></div></div>
     </div>
+    <div class="box" style="margin-top:24px"><h3>Adisyon aç</h3>
+      <form id="aTk">
+        <div class="grid2" style="gap:0 16px">
+          <div><label for="tB">Berber</label><select id="tB" required></select></div>
+          <div><label for="tN">Müşteri adı</label><input id="tN" required autocomplete="off"></div>
+          <div><label for="tP">Telefon (WhatsApp)</label><input id="tP" inputmode="tel" placeholder="05xx xxx xx xx"></div>
+          <div><label class="chk" for="tC" style="margin-top:30px"><input type="checkbox" id="tC"><span>Memnuniyet ve yorum mesajı almayı kabul etti.</span></label></div>
+        </div>
+        <label>Hizmetler</label><div class="chips" id="tPick"></div>
+        <div id="tPr"></div>
+        <div class="tot"><span>Toplam</span><span class="price" id="tTot">0 ₺</span></div>
+        <div class="paybar">
+          <button class="btn ghost" type="submit">Adisyonu aç (sonra kapat)</button>
+          <button class="btn" type="button" data-oc="Nakit">Aç ve kapat · Nakit</button>
+          <button class="btn" type="button" data-oc="Kart">Aç ve kapat · Kart</button>
+        </div>
+        <p class="note" id="tMsg">Müşteri hemen ödüyorsa "Aç ve kapat" düğmelerini kullanın; ciroya o anda işlenir.</p>
+      </form>
+    </div>
   </section>
   <section id="t-ciro" hidden>
     <div class="seg" id="period"></div>

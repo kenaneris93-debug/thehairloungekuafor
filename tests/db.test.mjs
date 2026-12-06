@@ -95,6 +95,17 @@ const items = (await db.query(`select service_name, price from ticket_items wher
 ok(items.find(i => i.service_name === 'Saç kesimi').price === 1200, 'Sabit fiyatlı hizmette çalışan fiyatı değiştiremez');
 ok(items.find(i => i.service_name === 'Yeni nesil perma').price === 6000, 'Aralıklı hizmette girilen fiyat kaydedilir');
 ok(!!(await fails_('authenticated', MERT, `select open_ticket('B','0532',false,$1)`, [JSON.stringify([{ service_id: perma, price: 9000 }])])), 'Aralık dışı fiyat reddedilir');
+{
+  const own = await as('authenticated', MERT, `select my_staff_id() id`);
+  const other = (await db.query(`select id from staff where id <> $1 and active limit 1`, [own.rows[0].id])).rows[0].id;
+  const t = await as('authenticated', ADMIN, `select open_ticket('Kasa Müşteri','0532 999 88 77',false,$1,null,$2) id`, [JSON.stringify([{ service_id: svc }]), other]);
+  const r = (await db.query(`select staff_id from tickets where id=$1`, [t.rows[0].id])).rows[0];
+  ok(r.staff_id === other, 'Yönetici berber adına adisyon açar');
+  const t2 = await as('authenticated', MERT, `select open_ticket('Sahte','0532 999 88 77',false,$1,null,$2) id`, [JSON.stringify([{ service_id: svc }]), other]);
+  ok((await db.query(`select staff_id from tickets where id=$1`, [t2.rows[0].id])).rows[0].staff_id === own.rows[0].id, 'Çalışan başka berber adına açamaz (kendi adına düşer)');
+  ok(!!(await fails_('authenticated', ADMIN, `select open_ticket('X','0532',false,$1)`, [JSON.stringify([{ service_id: svc }])])), 'Yönetici berber seçmeden açamaz');
+  await db.query(`delete from tickets where id = any($1)`, [[t.rows[0].id, t2.rows[0].id]]);
+}
 ok((await as('authenticated', EMRE, `select * from tickets`)).rows.length === 0, 'Çalışan başkasının adisyonunu göremez');
 ok((await as('authenticated', MERT, `select * from tickets`)).rows.length === 1, 'Çalışan kendi adisyonunu görür');
 ok(!!(await fails_('authenticated', MERT, `select close_ticket($1,'Kart','[]')`, [t1.rows[0].id])), 'Çalışan adisyonu kapatamaz');

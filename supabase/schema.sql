@@ -281,12 +281,20 @@ end $$;
 
 -- Çalışan: adisyon açma. p_items: [{"service_id":"...","price":1500}, ...]
 -- Fiyat aralığı olan hizmette fiyat aralık içinde olmalı; diğerlerinde liste fiyatı kullanılır.
-create or replace function public.open_ticket(p_name text, p_phone text, p_consent boolean, p_items jsonb, p_appointment uuid default null)
+-- Çalışan kendi adına açar; yönetici p_staff ile istediği berber adına açabilir.
+drop function if exists public.open_ticket(text, text, boolean, jsonb, uuid);
+create or replace function public.open_ticket(p_name text, p_phone text, p_consent boolean, p_items jsonb, p_appointment uuid default null, p_staff uuid default null)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare sid uuid; tid uuid; x jsonb; sv services; pr int;
 begin
-  sid := my_staff_id();
+  if p_staff is not null and is_admin() then
+    select id into sid from staff where id = p_staff and active;
+    if sid is null then raise exception 'Berber bulunamadı'; end if;
+  else
+    sid := my_staff_id();
+  end if;
   if sid is null then raise exception 'Çalışan hesabı bulunamadı'; end if;
+  if coalesce(trim(p_name), '') = '' then raise exception 'Müşteri adı gerekli'; end if;
   if jsonb_array_length(coalesce(p_items, '[]'::jsonb)) = 0 then raise exception 'En az bir hizmet seçin'; end if;
   insert into tickets(staff_id, appointment_id, customer_name, phone, consent)
     values (sid, p_appointment, trim(p_name), trim(coalesce(p_phone, '')), coalesce(p_consent, false))
@@ -353,11 +361,11 @@ grant select (email, user_id) on public.staff to authenticated;
 -- Fonksiyon yetkileri
 revoke execute on function public.approve_appointment(uuid), public.close_ticket(uuid, text, jsonb),
   public.revenue_report(timestamptz, timestamptz),
-  public.open_ticket(text, text, boolean, jsonb, uuid), public.claim_staff(),
+  public.open_ticket(text, text, boolean, jsonb, uuid, uuid), public.claim_staff(),
   public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean), public.cancel_appointment(uuid) from public, anon;
 grant execute on function public.approve_appointment(uuid), public.close_ticket(uuid, text, jsonb),
   public.revenue_report(timestamptz, timestamptz),
-  public.open_ticket(text, text, boolean, jsonb, uuid), public.claim_staff(),
+  public.open_ticket(text, text, boolean, jsonb, uuid, uuid), public.claim_staff(),
   public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean), public.cancel_appointment(uuid) to authenticated;
 grant execute on function public.busy_slots(date, date), public.request_appointment(text, text, uuid, uuid, date, time, boolean)
   to anon, authenticated;

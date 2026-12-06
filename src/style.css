@@ -159,3 +159,5 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ev small{display:block;opacity:.8;font-size:12px}
 .ev.pending{background:var(--bg);color:var(--ink);border:2px dashed var(--ink)}
 .ev:focus-visible{outline:3px solid #1c9e4f;outline-offset:1px}
+.paybar{display:flex;flex-wrap:wrap;gap:8px}.paybar .btn{flex:1;justify-content:center;min-width:140px}
+.paybar .btn.ghost{background:#fff;color:#111;border:2px solid #111}
