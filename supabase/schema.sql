@@ -78,6 +78,8 @@ create table if not exists public.tickets (
   closed_by uuid
 );
 create index if not exists tickets_closed on public.tickets(closed_at);
+-- Bir randevudan en fazla bir adisyon
+create unique index if not exists tickets_one_per_appt on public.tickets(appointment_id) where appointment_id is not null;
 
 create table if not exists public.ticket_items (
   id uuid primary key default gen_random_uuid(),
@@ -263,6 +265,26 @@ begin
   if not found then raise exception 'Randevu bulunamadı'; end if;
 end $$;
 
+-- Yönetim: randevudan tek adımda adisyon aç + kapat. Ciro randevunun berberine yazılır.
+create or replace function public.checkout_appointment(p_id uuid, p_pay text, p_price int) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare a appointments; lp int; tid uuid;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_pay not in ('Kart','Nakit') then raise exception 'Ödeme şekli geçersiz'; end if;
+  if p_price is null or p_price < 0 then raise exception 'Fiyat geçersiz'; end if;
+  select * into a from appointments where id = p_id for update;
+  if not found or a.status <> 'approved' then raise exception 'Onaylı randevu bulunamadı'; end if;
+  if a.staff_id is null then raise exception 'Randevunun berberi yok'; end if;
+  if exists (select 1 from tickets where appointment_id = p_id) then raise exception 'Bu randevunun adisyonu zaten var'; end if;
+  select price into lp from services where id = a.service_id;
+  insert into tickets(staff_id, appointment_id, customer_name, phone, consent, status, pay, closed_at, closed_by)
+    values (a.staff_id, a.id, a.customer_name, a.phone, a.consent, 'closed', p_pay, now(), auth.uid())
+    returning id into tid;
+  insert into ticket_items(ticket_id, service_name, list_price, price) values (tid, a.service_name, coalesce(lp, p_price), p_price);
+  return tid;
+end $$;
+
 -- Yönetim: adisyon kapatma. p_prices: [{"id":"<kalem id>","price":1000}, ...]
 create or replace function public.close_ticket(p_id uuid, p_pay text, p_prices jsonb) returns void
 language plpgsql security definer set search_path = public as $$
@@ -362,11 +384,13 @@ grant select (email, user_id) on public.staff to authenticated;
 revoke execute on function public.approve_appointment(uuid), public.close_ticket(uuid, text, jsonb),
   public.revenue_report(timestamptz, timestamptz),
   public.open_ticket(text, text, boolean, jsonb, uuid, uuid), public.claim_staff(),
-  public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean), public.cancel_appointment(uuid) from public, anon;
+  public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean), public.cancel_appointment(uuid),
+  public.checkout_appointment(uuid, text, int) from public, anon;
 grant execute on function public.approve_appointment(uuid), public.close_ticket(uuid, text, jsonb),
   public.revenue_report(timestamptz, timestamptz),
   public.open_ticket(text, text, boolean, jsonb, uuid, uuid), public.claim_staff(),
-  public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean), public.cancel_appointment(uuid) to authenticated;
+  public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean), public.cancel_appointment(uuid),
+  public.checkout_appointment(uuid, text, int) to authenticated;
 grant execute on function public.busy_slots(date, date), public.request_appointment(text, text, uuid, uuid, date, time, boolean)
   to anon, authenticated;
 

@@ -106,6 +106,19 @@ ok(!!(await fails_('authenticated', MERT, `select open_ticket('B','0532',false,$
   ok(!!(await fails_('authenticated', ADMIN, `select open_ticket('X','0532',false,$1)`, [JSON.stringify([{ service_id: svc }])])), 'Yönetici berber seçmeden açamaz');
   await db.query(`delete from tickets where id = any($1)`, [[t.rows[0].id, t2.rows[0].id]]);
 }
+{
+  const ap = (await db.query(`insert into appointments(customer_name, phone, service_id, service_name, staff_id, day, at, duration, status, consent)
+    select 'Kasa Randevu','0532 777 66 55', s.id, s.name, st.id, salon_today() + 20, '15:00', 30, 'approved', true from services s, staff st where s.id=$1 and st.id <> $2 and st.active limit 1 returning id, staff_id`,
+    [svc, (await as('authenticated', MERT, `select my_staff_id() id`)).rows[0].id])).rows[0];
+  ok(!!(await fails_('authenticated', MERT, `select checkout_appointment($1,'Nakit',900)`, [ap.id])), 'Çalışan randevudan adisyon kapatamaz');
+  ok(!!(await fails_('anon', null, `select checkout_appointment($1,'Nakit',900)`, [ap.id])), 'Ziyaretçi randevudan adisyon kapatamaz');
+  const ct = await as('authenticated', ADMIN, `select checkout_appointment($1,'Kart',900) id`, [ap.id]);
+  const row = (await db.query(`select t.staff_id, t.status, t.pay, i.price from tickets t join ticket_items i on i.ticket_id=t.id where t.id=$1`, [ct.rows[0].id])).rows[0];
+  ok(row.staff_id === ap.staff_id && row.status === 'closed' && row.pay === 'Kart' && row.price === 900, 'Randevudan adisyon kapanır, ciro randevunun berberine yazılır');
+  ok(!!(await fails_('authenticated', ADMIN, `select checkout_appointment($1,'Nakit',900)`, [ap.id])), 'Aynı randevu iki kez kapatılamaz');
+  await db.query(`delete from tickets where id=$1`, [ct.rows[0].id]);
+  await db.query(`delete from appointments where id=$1`, [ap.id]);
+}
 ok((await as('authenticated', EMRE, `select * from tickets`)).rows.length === 0, 'Çalışan başkasının adisyonunu göremez');
 ok((await as('authenticated', MERT, `select * from tickets`)).rows.length === 1, 'Çalışan kendi adisyonunu görür');
 ok(!!(await fails_('authenticated', MERT, `select close_ticket($1,'Kart','[]')`, [t1.rows[0].id])), 'Çalışan adisyonu kapatamaz');

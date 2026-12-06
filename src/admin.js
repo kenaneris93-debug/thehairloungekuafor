@@ -2,7 +2,7 @@ import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, pr, firs
 import { calendar } from './calendar.js';
 
 const root = $('root');
-const D = { settings: null, services: [], staff: [], pending: [], approved: [], open: [], closed: [], report: [] };
+const D = { paid: new Set(), settings: null, services: [], staff: [], pending: [], approved: [], open: [], closed: [], report: [] };
 let tab = 'masa', period = 'ay', flash = null, cal = null, picked = [];
 
 const stName = id => (D.staff.find(s => s.id === id) || { name: '?' }).name;
@@ -27,7 +27,9 @@ async function load() {
     must(sb.from('tickets').select('*,ticket_items(*)').eq('status', 'closed').order('closed_at', { ascending: false }).limit(15)),
     must(sb.rpc('revenue_report', { p_from: since(period).toISOString() })),
   ]);
-  Object.assign(D, { settings, services, staff, pending, approved, open, closed, report });
+  const ids = approved.map(a => a.id);
+  const paid = new Set(ids.length ? (await must(sb.from('tickets').select('appointment_id').in('appointment_id', ids))).map(t => t.appointment_id) : []);
+  Object.assign(D, { settings, services, staff, pending, approved, open, closed, report, paid });
 }
 
 function renderTk() {
@@ -83,7 +85,7 @@ function render() {
     return `<tr><td style="white-space:nowrap">${fmtT(t.closed_at)}</td><td>${esc(t.customer_name)}</td><td>${esc(stName(t.staff_id))}</td><td class="n">${tl(sum(t))}${lt !== sum(t) ? `<br><small class="note">liste ${tl(lt)}</small>` : ''}</td><td>${t.consent && t.phone ? `<a href="${esc(wa(t.phone, msgFor(t)))}" target="_blank" rel="noopener">Gönder</a>` : '<span class="note">İzin yok</span>'}</td></tr>`;
   }).join('');
 
-  $('upc').innerHTML = D.approved.length ? '<div class="scroll"><table><tr><th>Gün</th><th>Saat</th><th>Müşteri</th><th>Hizmet</th><th>Berber</th><th></th></tr>' + D.approved.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td class="n">${esc(hm(a.at))}</td><td>${esc(a.customer_name)}<br><span class="note">${esc(a.phone)}</span></td><td>${esc(a.service_name)}</td><td>${esc(stName(a.staff_id))}</td><td><button class="x" data-cancel="${a.id}" aria-label="Randevuyu iptal et">✕</button></td></tr>`).join('') + '</table></div>' : '<p class="empty">Onaylı randevu yok.</p>';
+  $('upc').innerHTML = D.approved.length ? '<div class="scroll"><table><tr><th>Gün</th><th>Saat</th><th>Müşteri</th><th>Hizmet</th><th>Berber</th><th></th></tr>' + D.approved.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td class="n">${esc(hm(a.at))}</td><td>${esc(a.customer_name)}<br><span class="note">${esc(a.phone)}</span></td><td>${esc(a.service_name)}</td><td>${esc(stName(a.staff_id))}</td><td style="white-space:nowrap">${D.paid.has(a.id) ? '<span class="tag">Ödendi ✓</span>' : `<button class="btn sm" data-coa="${a.id}" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button> <button class="x" data-cancel="${a.id}" aria-label="Randevuyu iptal et">✕</button>`}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Onaylı randevu yok.</p>';
 
   if (tab === 'ayar' && !$('ayar').contains(document.activeElement)) renderSettings();
 }
@@ -154,6 +156,8 @@ function bind() {
     i.price = Math.max(0, +el.value || 0); $('tt-' + t.id).textContent = tl(sum(t));
   });
   root.addEventListener('click', async e => {
+    const coa = e.target.closest('[data-coa]');
+    if (coa) return cal.checkout(D.approved.find(x => x.id === coa.dataset.coa));
     const ok = e.target.closest('[data-ok]'), no = e.target.closest('[data-no]'), cl = e.target.closest('[data-close]'), cn = e.target.closest('[data-cancel]');
     if (!(ok || no || cl || cn)) return;
     const btn = e.target.closest('button'); btn.disabled = true;
@@ -256,6 +260,7 @@ async function refresh() {
   cal = calendar($('calHost'), {
     admin: true, myStaff: null, ctx: () => D,
     notify: f => { flash = f; render(); scrollTo({ top: 0, behavior: 'smooth' }); },
+    closed: (t, pay) => { flash = closedFlash(t, pay); render(); scrollTo({ top: 0, behavior: 'smooth' }); },
     changed: async () => { await load(); render(); },
   });
   await refresh();

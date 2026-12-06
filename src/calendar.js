@@ -1,12 +1,12 @@
 // Günlük / haftalık randevu takvimi. Yönetim ve çalışan panelinde ortak kullanılır.
-import { sb, $, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, errText, must } from './lib.js';
+import { sb, $, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, errText, must } from './lib.js';
 
 const PX = 1.3;           // dakika başına piksel
 const SNAP = 15;          // boş alana tıklayınca saat 15 dakikaya yuvarlanır
 
 export function calendar(host, opt) {
   // opt: { admin: bool, myStaff: id|null, ctx: () => ({ settings, services, staff }), notify: flash => void, changed: () => Promise }
-  const st = { view: 'gun', cur: new Date(), who: opt.myStaff || 'all', appts: [], edit: null };
+  const st = { view: 'gun', cur: new Date(), who: opt.myStaff || 'all', appts: [], edit: null, paid: new Set() };
   st.cur.setHours(0, 0, 0, 0);
 
   host.innerHTML = `
@@ -34,6 +34,8 @@ export function calendar(host, opt) {
     st.appts = await must(sb.from('appointments').select('*')
       .gte('day', ds(days[0])).lte('day', ds(days[days.length - 1]))
       .in('status', ['approved', 'pending']).order('at'));
+    const ids = st.appts.map(x => x.id);
+    st.paid = new Set(ids.length ? (await must(sb.from('tickets').select('appointment_id').in('appointment_id', ids))).map(t => t.appointment_id) : []);
   }
 
   function render() {
@@ -69,8 +71,8 @@ export function calendar(host, opt) {
           evs.map(x => {
             const li = c.lanes.findIndex(l => l.id === x.staff_id), n = c.lanes.length;
             const top = (toM(x.at) - a) * PX, ht = Math.max(x.duration * PX - 2, 18);
-            return `<button class="ev ${x.status}" data-ev="${x.id}" style="top:${top}px;height:${ht}px;left:calc(${li / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
-              <b>${esc(hm(x.at))}</b> ${esc(x.customer_name)}<small>${esc(x.service_name)}${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''}${x.status === 'pending' ? ' · onay bekliyor' : ''}</small></button>`;
+            return `<button class="ev ${x.status} ${st.paid.has(x.id) ? 'paid' : ''}" data-ev="${x.id}" style="top:${top}px;height:${ht}px;left:calc(${li / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
+              <b>${esc(hm(x.at))}</b> ${esc(x.customer_name)}<small>${esc(x.service_name)}${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''}${x.status === 'pending' ? ' · onay bekliyor' : ''}${st.paid.has(x.id) ? ' · ödendi ✓' : ''}</small></button>`;
           }).join('') + '</div>';
       }).join('');
   }
@@ -94,12 +96,31 @@ export function calendar(host, opt) {
         <button class="btn" type="submit">Kaydet</button>
         <button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Vazgeç</button>
         ${x && x.status === 'pending' && opt.admin ? '<button class="btn" type="button" id="aOk">Onayla</button>' : ''}
+        ${x && x.status === 'approved' && opt.admin && !st.paid.has(x.id) ? '<button class="btn" type="button" id="aPay" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button>' : ''}
         ${x ? '<button class="btn" type="button" id="aDel" style="background:#c8202f;color:#fff">Randevuyu sil</button>' : ''}
       </div>
       <p class="err" id="aErr"></p>
     </form>`;
     $('cForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     $('aN').focus();
+  }
+
+  function checkout(x) {
+    const sv = opt.ctx().services.find(s => s.id === x.service_id);
+    st.edit = x;
+    $('cForm').innerHTML = `<div class="box" id="coF" style="margin-bottom:16px">
+      <h3>Adisyonu kapat</h3>
+      <p style="margin:0 0 4px"><b>${esc(x.customer_name)}</b> · ${esc(fmtD(x.day))} ${esc(hm(x.at))}</p>
+      <p class="note" style="margin:0 0 12px">${esc(x.service_name)} · Berber: <b>${esc(name(x.staff_id))}</b> (ciro bu berbere yazılır)</p>
+      <label for="coP">Tahsil edilen ücret (₺)${sv && sv.price_max ? ` · liste ${pr(sv)}` : ''}</label>
+      <input id="coP" type="number" min="0" step="50" inputmode="numeric" value="${sv ? sv.price : ''}">
+      <p class="note" style="margin:14px 0 6px">Ödeme nasıl yapıldı?</p>
+      <div class="paybar"><button class="btn" type="button" data-co="Nakit">Nakit</button><button class="btn" type="button" data-co="Kart">Kart</button></div>
+      <div class="btns" style="margin-top:10px"><button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Vazgeç</button></div>
+      <p class="err" id="aErr"></p>
+    </div>`;
+    $('cForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('coP').focus(); $('coP').select();
   }
 
   const msgOk = x => `Merhaba ${first(x.customer_name)}, ${fmtD(x.day)} saat ${hm(x.at)} için ${x.service_name} randevunuz oluşturuldu (berber: ${name(x.staff_id)}). The Hair Lounge, ${opt.ctx().settings.addr}`;
@@ -139,6 +160,20 @@ export function calendar(host, opt) {
       catch (err) { $('aErr').textContent = errText(err); }
       return reload();
     }
+    if (t.closest('#aPay') && x) return checkout(x);
+    const co = t.closest('[data-co]');
+    if (co && x) {
+      const price = Math.round(+$('coP').value);
+      if ($('coP').value === '' || !(price >= 0)) { $('aErr').textContent = 'Ücreti girin.'; return; }
+      host.querySelectorAll('[data-co]').forEach(b => { b.disabled = true; });
+      try {
+        await must(sb.rpc('checkout_appointment', { p_id: x.id, p_pay: co.dataset.co, p_price: price }));
+        $('cForm').innerHTML = ''; st.edit = null;
+        opt.closed?.({ customer_name: x.customer_name, phone: x.phone, consent: x.consent, ticket_items: [{ price }] }, co.dataset.co);
+        await opt.changed();
+      } catch (err) { $('aErr').textContent = errText(err); host.querySelectorAll('[data-co]').forEach(b => { b.disabled = false; }); return; }
+      return reload();
+    }
     if (t.closest('#aOk') && x) {
       try { await must(sb.rpc('approve_appointment', { p_id: x.id })); tell(`${x.customer_name} randevusu onaylandı.`, x, msgOk(x)); $('cForm').innerHTML = ''; await opt.changed(); }
       catch (err) { $('aErr').textContent = errText(err); }
@@ -168,5 +203,5 @@ export function calendar(host, opt) {
     reload();
   });
 
-  return { reload, render };
+  return { reload, render, checkout, isPaid: id => st.paid.has(id) };
 }
