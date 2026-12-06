@@ -467,7 +467,7 @@ insert into public.settings (id, addr, phone, phone2, pn1, pn2, map_url, review_
   'Yeni Mah. Abdulhalik Renda Cad. No: 42/E, Pendik / İstanbul',
   '0534 861 48 41', '0537 604 67 52', 'Kenan Eriş', 'Gökhan Öztokcan',
   'https://www.google.com/maps?cid=12802978503614268283',
-  '',
+  'https://www.google.com/maps/place/The+Hair+Lounge+Bay+Kuaf%C3%B6r/@40.881305,29.2204543,15z/data=!4m8!3m7!1s0x14cac3f514b13f7f:0xb1ad511daee4037b!8m2!3d40.88081!4d29.2273008!9m1!1b1!16s%2Fg%2F11p775nvv7',
   'Merhaba {ad}, bugün The Hair Lounge''u tercih ettiğiniz için teşekkür ederiz. Memnun kaldıysanız Google''da yorum bırakır mısınız? {link}',
   '[{"open":true,"s":"09:00","e":"21:00"},{"open":true,"s":"09:00","e":"21:00"},{"open":true,"s":"09:00","e":"21:00"},
     {"open":true,"s":"09:00","e":"21:00"},{"open":true,"s":"09:00","e":"21:00"},{"open":true,"s":"09:00","e":"21:00"},
