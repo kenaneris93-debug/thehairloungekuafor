@@ -119,6 +119,18 @@ ok(!!(await fails_('authenticated', MERT, `select open_ticket('B','0532',false,$
   await db.query(`delete from tickets where id=$1`, [ct.rows[0].id]);
   await db.query(`delete from appointments where id=$1`, [ap.id]);
 }
+{
+  ok(!!(await fails_('authenticated', MERT, `select * from customer_list('')`)), 'Çalışan müşteri listesini göremez');
+  ok(!!(await fails_('anon', null, `select * from customer_list('')`)), 'Ziyaretçi müşteri listesini göremez');
+  const L = (await as('authenticated', ADMIN, `select * from customer_list('')`)).rows;
+  const ali = L.find(c => c.key === '5321112233');
+  ok(ali && ali.appts >= 1 && ali.name, 'Müşteri listesi telefonla birleştirir');
+  ok((await as('authenticated', ADMIN, `select * from customer_list('111 22')`)).rows.some(c => c.key === '5321112233'), 'Telefonla arama');
+  ok((await as('authenticated', ADMIN, `select * from customer_list('ali')`)).rows.some(c => c.key === '5321112233'), 'İsimle arama');
+  const H = (await as('authenticated', ADMIN, `select * from customer_history('5321112233')`)).rows;
+  ok(H.length >= 1, 'Müşteri geçmişi listelenir');
+  ok(!!(await fails_('authenticated', MERT, `select forget_customer('5321112233')`)), 'Çalışan müşteri silemez');
+}
 ok((await as('authenticated', EMRE, `select * from tickets`)).rows.length === 0, 'Çalışan başkasının adisyonunu göremez');
 ok((await as('authenticated', MERT, `select * from tickets`)).rows.length === 1, 'Çalışan kendi adisyonunu görür');
 ok(!!(await fails_('authenticated', MERT, `select close_ticket($1,'Kart','[]')`, [t1.rows[0].id])), 'Çalışan adisyonu kapatamaz');
@@ -161,6 +173,16 @@ ok((await db.query(`select price from services where id=$1`, [svc])).rows[0].pri
 for (const t of ['13:00', '14:00']) await as('anon', null, `select request_appointment('S P','0555 999 88 77',$1,null,$2,$3,false)`, [sakal, MON, t]);
 await as('anon', null, `select request_appointment('S P','0555 999 88 77',$1,null,$2,'15:00',false)`, [sakal, MON]);
 ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 77',$1,null,$2,'16:00',false)`, [sakal, MON])), 'Aynı numaradan 3\'ten fazla bekleyen talep engellenir');
+
+// KVKK silme: kişisel veri gider, ciro kalır
+{
+  const before = (await as('authenticated', ADMIN, `select coalesce(sum(total),0)::int s from revenue_report(now() - interval '30 days')`)).rows[0].s;
+  const n = (await as('authenticated', ADMIN, `select forget_customer('5321112233') n`)).rows[0].n;
+  ok(n > 0, 'Müşteri kayıtları anonimleştirilir');
+  ok((await db.query(`select count(*)::int c from appointments where phone_key(phone)='5321112233' union all select count(*)::int from tickets where phone_key(phone)='5321112233'`)).rows.every(r => r.c === 0), 'Telefon hiçbir kayıtta kalmaz');
+  const after = (await as('authenticated', ADMIN, `select coalesce(sum(total),0)::int s from revenue_report(now() - interval '30 days')`)).rows[0].s;
+  ok(before === after, 'Ciro korunur');
+}
 
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();

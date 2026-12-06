@@ -56,6 +56,14 @@
     </div>
   </section>
   <section id="t-randevu" hidden><div class="box" style="margin-bottom:24px"><h3>Takvim</h3><div id="calHost"></div></div><div class="box"><h3>Yaklaşan onaylı randevular</h3><div id="upc"></div></div></section>
+  <section id="t-musteri" hidden>
+    <div class="box" style="margin-bottom:24px"><h3>Müşteriler</h3>
+      <label for="mQ">Ara (ad veya telefon)</label><input id="mQ" type="search" placeholder="Örn. Ali veya 0532…" autocomplete="off">
+      <p class="note" id="mInfo" style="margin:8px 0">Kayıtlar telefon numarasına göre birleştirilir. Telefonu olmayan kayıtlar listede yer almaz.</p>
+      <div class="scroll" id="mList"></div>
+    </div>
+    <div id="mDet"></div>
+  </section>
   <section id="t-ayar" hidden><div id="ayar" class="grid2"></div><p class="note" id="saveMsg" style="margin-top:12px"></p></section>
 </template>
 <script type="module" src="/src/admin.js"></script>

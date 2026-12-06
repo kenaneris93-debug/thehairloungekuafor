@@ -149,6 +149,73 @@ begin
     group by t.staff_id;
 end $$;
 
+-- ---------- Müşteriler (telefon numarasının son 10 hanesi müşteri anahtarıdır) ----------
+create or replace function public.phone_key(p text) returns text language sql immutable as $$
+  select nullif(right(regexp_replace(coalesce(p, ''), '\D', '', 'g'), 10), '')
+$$;
+
+create or replace function public.customer_list(p_q text default '')
+returns table(key text, name text, phone text, visits int, total int, last_visit timestamptz, next_appt date, appts int, consent boolean)
+language plpgsql stable security definer set search_path = public as $$
+declare q text := lower(trim(coalesce(p_q, '')));
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+  with ev as (
+    select phone_key(t.phone) k, t.customer_name nm, t.phone ph, t.consent cs, coalesce(t.closed_at, t.opened_at) ts,
+           1 v, (select coalesce(sum(i.price), 0) from ticket_items i where i.ticket_id = t.id)::int amt, null::date nx, 0 ap
+      from tickets t where t.status = 'closed'
+    union all
+    select phone_key(a.phone), a.customer_name, a.phone, a.consent, a.created_at, 0, 0,
+           case when a.day >= salon_today() and a.status in ('approved','pending') then a.day end,
+           case when a.status in ('approved','pending') then 1 else 0 end
+      from appointments a
+  )
+  select ev.k,
+    (array_agg(ev.nm order by ev.ts desc))[1],
+    (array_agg(ev.ph order by ev.ts desc))[1],
+    sum(ev.v)::int, sum(ev.amt)::int,
+    max(ev.ts) filter (where ev.v = 1),
+    min(ev.nx), sum(ev.ap)::int,
+    (array_agg(ev.cs order by ev.ts desc))[1]
+  from ev where ev.k is not null
+  group by ev.k
+  having q = '' or bool_or(lower(ev.nm) like '%' || q || '%') or ev.k like '%' || regexp_replace(q, '\D', '', 'g') || '%' and regexp_replace(q, '\D', '', 'g') <> ''
+  order by max(ev.ts) desc
+  limit 300;
+end $$;
+
+create or replace function public.customer_history(p_key text)
+returns table(kind text, ts timestamptz, day date, detail text, staff_id uuid, amount int, status text, pay text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    select 'adisyon', coalesce(t.closed_at, t.opened_at), null::date,
+      (select string_agg(i.service_name, ', ') from ticket_items i where i.ticket_id = t.id),
+      t.staff_id, (select coalesce(sum(i.price), 0) from ticket_items i where i.ticket_id = t.id)::int, t.status, t.pay
+    from tickets t where phone_key(t.phone) = p_key
+    union all
+    select 'randevu', a.created_at, a.day, a.service_name || ' · ' || to_char(a.at, 'HH24:MI'), a.staff_id, null, a.status, null
+    from appointments a where phone_key(a.phone) = p_key
+    order by 2 desc;
+end $$;
+
+-- KVKK silme talebi: kişisel veriler anonimleştirilir, ciro kayıtları (tutarlar) korunur.
+create or replace function public.forget_customer(p_key text) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int; m int;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_key is null or length(p_key) < 10 then raise exception 'Geçersiz müşteri'; end if;
+  update appointments set status = 'cancelled' where phone_key(phone) = p_key and status in ('pending','approved') and day >= salon_today();
+  update appointments set customer_name = 'Silinmiş müşteri', phone = '', consent = false where phone_key(phone) = p_key;
+  get diagnostics n = row_count;
+  update tickets set customer_name = 'Silinmiş müşteri', phone = '', consent = false where phone_key(phone) = p_key;
+  get diagnostics m = row_count;
+  return n + m;
+end $$;
+
 -- Bir çalışanın verilen gün ve saatte müsait olup olmadığı.
 create or replace function public.slot_ok(sid uuid, d date, t time, dur int, ignore_id uuid default null)
 returns boolean language plpgsql stable security definer set search_path = public as $$
@@ -385,12 +452,12 @@ revoke execute on function public.approve_appointment(uuid), public.close_ticket
   public.revenue_report(timestamptz, timestamptz),
   public.open_ticket(text, text, boolean, jsonb, uuid, uuid), public.claim_staff(),
   public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean), public.cancel_appointment(uuid),
-  public.checkout_appointment(uuid, text, int) from public, anon;
+  public.checkout_appointment(uuid, text, int), public.customer_list(text), public.customer_history(text), public.forget_customer(text) from public, anon;
 grant execute on function public.approve_appointment(uuid), public.close_ticket(uuid, text, jsonb),
   public.revenue_report(timestamptz, timestamptz),
   public.open_ticket(text, text, boolean, jsonb, uuid, uuid), public.claim_staff(),
   public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean), public.cancel_appointment(uuid),
-  public.checkout_appointment(uuid, text, int) to authenticated;
+  public.checkout_appointment(uuid, text, int), public.customer_list(text), public.customer_history(text), public.forget_customer(text) to authenticated;
 grant execute on function public.busy_slots(date, date), public.request_appointment(text, text, uuid, uuid, date, time, boolean)
   to anon, authenticated;
 

@@ -32,6 +32,44 @@ async function load() {
   Object.assign(D, { settings, services, staff, pending, approved, open, closed, report, paid });
 }
 
+// ---------- Müşteriler ----------
+let custs = [], custKey = null;
+async function loadCustomers() {
+  try {
+    custs = await must(sb.rpc('customer_list', { p_q: $('mQ').value }));
+    $('mList').innerHTML = custs.length ? '<table><tr><th>Müşteri</th><th class="n">Geliş</th><th class="n">Toplam</th><th>Son geliş</th><th>Sıradaki randevu</th></tr>' +
+      custs.map(c => `<tr class="pick" data-cust="${esc(c.key)}" tabindex="0"><td><b>${esc(c.name)}</b><br><span class="note">${esc(c.phone)}${c.consent ? '' : ' · mesaj izni yok'}</span></td><td class="n">${c.visits}</td><td class="n">${tl(c.total)}</td><td>${c.last_visit ? esc(fmtT(c.last_visit)) : '—'}</td><td>${c.next_appt ? esc(fmtD(c.next_appt)) : '—'}</td></tr>`).join('') + '</table>'
+      : '<p class="empty">Kayıt bulunamadı.</p>';
+    $('mInfo').textContent = `${custs.length} müşteri${custs.length === 300 ? ' (ilk 300 gösteriliyor, arama yapın)' : ''}. Kayıtlar telefon numarasına göre birleştirilir; telefonu olmayan kayıtlar listede yer almaz.`;
+  } catch (err) { $('mList').innerHTML = `<p class="err">${esc(errText(err))}</p>`; }
+}
+const ST_TR = { approved: 'onaylı', pending: 'onay bekliyor', rejected: 'reddedildi', cancelled: 'iptal', open: 'açık', closed: 'kapalı' };
+async function showCustomer(key) {
+  custKey = key;
+  const c = custs.find(x => x.key === key);
+  try {
+    const H = await must(sb.rpc('customer_history', { p_key: key }));
+    $('mDet').innerHTML = `<div class="box"><div class="ptitle" style="margin:0 0 8px"><h3 style="margin:0">${esc(c.name)}</h3><a class="btn sm" style="background:#1c9e4f;color:#fff" href="${wa(c.phone, `Merhaba ${first(c.name)}, `)}" target="_blank" rel="noopener">WhatsApp</a></div>
+      <p class="note" style="margin:0 0 12px">${esc(c.phone)} · ${c.visits} geliş · toplam ${tl(c.total)}${c.visits ? ` · ortalama ${tl(Math.round(c.total / c.visits))}` : ''}</p>
+      <div class="scroll"><table><tr><th>Tarih</th><th>Kayıt</th><th>Detay</th><th>Berber</th><th class="n">Tutar</th></tr>${H.map(h => `<tr><td style="white-space:nowrap">${h.kind === 'randevu' ? esc(fmtD(h.day)) : esc(fmtT(h.ts))}</td><td>${h.kind === 'adisyon' ? 'Adisyon' : 'Randevu'} <span class="note">(${ST_TR[h.status] || h.status}${h.pay ? ', ' + h.pay : ''})</span></td><td>${esc(h.detail || '')}</td><td>${esc(stName(h.staff_id))}</td><td class="n">${h.amount != null ? tl(h.amount) : ''}</td></tr>`).join('')}</table></div>
+      <details style="margin-top:16px"><summary class="note">KVKK: verilerini sil</summary>
+        <p class="note">Müşteri silinme talep ederse: ad ve telefon tüm kayıtlardan kalıcı olarak silinir, ileri tarihli randevuları iptal edilir. Ciro tutarları "Silinmiş müşteri" adıyla korunur. Geri alınamaz.</p>
+        <button class="btn sm" id="mForget" style="background:#c8202f;color:#fff">Bu müşterinin kişisel verilerini sil</button></details></div>`;
+    $('mDet').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) { $('mDet').innerHTML = `<p class="err">${esc(errText(err))}</p>`; }
+}
+async function forgetCustomer() {
+  const c = custs.find(x => x.key === custKey); if (!c) return;
+  const ans = window.prompt(`${c.name} (${c.phone}) kişisel verileri kalıcı olarak silinecek. Onaylamak için SİL yazın.`);
+  if ((ans || '').trim().toLocaleUpperCase('tr-TR') !== 'SİL') return;
+  try {
+    await must(sb.rpc('forget_customer', { p_key: custKey }));
+    flash = { title: 'Müşterinin kişisel verileri silindi.', note: 'Ciro kayıtları "Silinmiş müşteri" adıyla korundu.' };
+    $('mDet').innerHTML = ''; custKey = null;
+    await refresh(); await loadCustomers(); scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (err) { flash = { title: 'Silinemedi', note: errText(err), err: true }; render(); }
+}
+
 function renderTk() {
   const act = D.staff.filter(x => x.active), cur = $('tB').value;
   $('tB').innerHTML = '<option value="">Berber seçin</option>' + act.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
@@ -51,7 +89,7 @@ function renderTkPrices() {
 }
 
 function render() {
-  const T = [['masa', 'Masa', D.pending.length], ['ciro', 'Ciro'], ['randevu', 'Randevular'], ['ayar', 'Ayarlar']];
+  const T = [['masa', 'Kasa', D.pending.length], ['ciro', 'Ciro'], ['randevu', 'Randevular'], ['musteri', 'Müşteriler'], ['ayar', 'Ayarlar']];
   $('tabs').innerHTML = T.map(([k, l, n]) => `<button class="chip" data-tab="${k}" aria-pressed="${tab === k}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   for (const [k] of T) $('t-' + k).hidden = tab !== k;
   const f = flash;
@@ -65,7 +103,7 @@ function render() {
   }).join('') : '<p class="empty">Bekleyen randevu talebi yok.</p>';
 
   if (!$('allOpen').contains(document.activeElement)) {
-    $('allOpen').innerHTML = D.open.length ? D.open.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}</b><span class="tag">${esc(stName(t.staff_id))} · ${fmtT(t.opened_at)}</span></header>${t.consent ? '' : '<p class="note" style="margin:6px 0 0">Mesaj izni yok</p>'}<div class="items">${t.ticket_items.map(i => `<label class="it" for="ip-${i.id}"><span>${esc(i.service_name)}${i.price !== i.list_price ? `<small>Liste fiyatı ${tl(i.list_price)}</small>` : ''}</span><input type="number" min="0" step="50" id="ip-${i.id}" data-tid="${t.id}" data-iid="${i.id}" value="${i.price}" aria-label="${esc(i.service_name)} ücreti"></label>`).join('')}</div><div class="tot" style="margin:0 0 10px"><span>Toplam</span><span class="price" id="tt-${t.id}">${tl(sum(t))}</span></div><p class="note" style="margin:0 0 6px">Adisyonu kapat — ödeme şekli:</p><div class="paybar"><button class="btn sm" data-close="${t.id}" data-pay="Nakit">Kapat · Nakit</button><button class="btn sm" data-close="${t.id}" data-pay="Kart">Kapat · Kart</button></div></div>`).join('') : '<p class="empty">Açık adisyon yok.</p>';
+    $('allOpen').innerHTML = D.open.length ? D.open.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}</b><span class="tag">${esc(stName(t.staff_id))} · ${fmtT(t.opened_at)}</span></header>${t.consent ? '' : '<p class="note" style="margin:6px 0 0">Mesaj izni yok</p>'}<div class="items">${t.ticket_items.map(i => `<label class="it" for="ip-${i.id}"><span>${esc(i.service_name)}${i.price !== i.list_price ? `<small>Liste fiyatı ${tl(i.list_price)}</small>` : ''}</span><input type="number" min="0" step="50" id="ip-${i.id}" data-tid="${t.id}" data-iid="${i.id}" value="${i.price}" aria-label="${esc(i.service_name)} ücreti"></label>`).join('')}</div><div class="tot" style="margin:0 0 10px"><span>Toplam</span><span class="price" id="tt-${t.id}">${tl(sum(t))}</span></div><p class="note" style="margin:0 0 6px">Adisyonu kapat — ödeme şekli:</p><div class="paybar"><button class="btn sm" data-close="${t.id}" data-pay="Nakit">Kapat · Nakit</button><button class="btn sm" data-close="${t.id}" data-pay="Kart">Kapat · Kart</button></div><button class="linkdel" data-deltk="${t.id}">Yanlış açıldı, sil</button></div>`).join('') : '<p class="empty">Açık adisyon yok.</p>';
     renderTk();
   }
 
@@ -148,7 +186,7 @@ async function saveField(el) {
 
 function bind() {
   $('refresh').onclick = refresh;
-  $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; render(); if (tab === 'ayar') renderSettings(); if (tab === 'randevu') cal.render(); });
+  $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; render(); if (tab === 'ayar') renderSettings(); if (tab === 'randevu') cal.render(); if (tab === 'musteri') loadCustomers(); });
   $('period').addEventListener('click', async e => { const b = e.target.closest('[data-p]'); if (!b) return; period = b.dataset.p; await refresh(); });
   $('allOpen').addEventListener('input', e => {
     const el = e.target; if (!el.dataset.tid) return;
@@ -156,6 +194,17 @@ function bind() {
     i.price = Math.max(0, +el.value || 0); $('tt-' + t.id).textContent = tl(sum(t));
   });
   root.addEventListener('click', async e => {
+    const dtk = e.target.closest('[data-deltk]');
+    if (dtk) {
+      const t = D.open.find(x => x.id === dtk.dataset.deltk);
+      if (!window.confirm(`${t.customer_name} adisyonu silinsin mi? Ciroya işlenmez, geri alınamaz.`)) return;
+      try { await must(sb.from('tickets').delete().eq('id', t.id).eq('status', 'open')); flash = { title: `${t.customer_name} adisyonu silindi.`, note: 'Ciroya işlenmedi.' }; }
+      catch (err) { flash = { title: 'Silinemedi', note: errText(err), err: true }; }
+      await refresh(); return;
+    }
+    const mc = e.target.closest('[data-cust]');
+    if (mc) return showCustomer(mc.dataset.cust);
+    if (e.target.closest('#mForget')) return forgetCustomer();
     const coa = e.target.closest('[data-coa]');
     if (coa) return cal.checkout(D.approved.find(x => x.id === coa.dataset.coa));
     const ok = e.target.closest('[data-ok]'), no = e.target.closest('[data-no]'), cl = e.target.closest('[data-close]'), cn = e.target.closest('[data-cancel]');
@@ -184,6 +233,8 @@ function bind() {
     } catch (err) { flash = { title: 'İşlem yapılamadı', note: errText(err), err: true }; }
     await refresh(); scrollTo({ top: 0, behavior: 'smooth' });
   });
+  let qT = null;
+  $('mQ').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(loadCustomers, 300); });
   $('tPick').addEventListener('click', e => {
     const b = e.target.closest('[data-ts]'); if (!b) return;
     const v = D.services.find(x => x.id === b.dataset.ts);
