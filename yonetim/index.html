@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yönetim paneli</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d0d0d">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="manifest" href="/yonetim.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><img src="/logo-w.png" alt="The Hair Lounge"></a>
+  <div class="views"><button class="btn sm" id="out" hidden style="background:#fff;color:#111">Çıkış</button></div>
+</header>
+<main class="band pane"><div class="wrap" id="root"><p class="loading">Yükleniyor…</p></div></main>
+<template id="ui">
+  <div class="ptitle"><h1>Yönetim paneli</h1><button class="btn ghost sm" id="refresh" style="color:var(--ink)">Yenile</button></div>
+  <div class="tabs" id="tabs"></div>
+  <div id="flash"></div>
+  <section id="t-masa">
+    <div class="grid2">
+      <div class="box"><h3>Onay bekleyen randevular</h3><div id="pend"></div></div>
+      <div class="box"><h3>Açık adisyonlar</h3><div id="allOpen"></div></div>
+    </div>
+  </section>
+  <section id="t-ciro" hidden>
+    <div class="seg" id="period"></div>
+    <div class="kpis" id="salonKpi"></div>
+    <div class="grid2">
+      <div class="box"><h3>Çalışan cirosu</h3><div class="bars" id="bars"></div></div>
+      <div class="box"><h3>Son kapanan adisyonlar</h3><div class="scroll"><table id="closedTbl"></table></div></div>
+    </div>
+  </section>
+  <section id="t-randevu" hidden><div class="box"><h3>Onaylı randevular</h3><div id="upc"></div></div></section>
+  <section id="t-ayar" hidden><div id="ayar" class="grid2"></div><p class="note" id="saveMsg" style="margin-top:12px"></p></section>
+</template>
+<script type="module" src="/src/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,337 @@
+-- The Hair Lounge: veritabanı şeması
+-- Supabase > SQL Editor içinde bir kez çalıştırılır.
+-- Saat dilimi: Europe/Istanbul. Tarih ve saatler salonun yerel saatidir.
+
+
+-- ---------- Tablolar ----------
+
+create table if not exists public.settings (
+  id int primary key default 1 check (id = 1),
+  addr text not null default '',
+  phone text not null default '',
+  phone2 text not null default '',
+  pn1 text not null default '',
+  pn2 text not null default '',
+  ig text not null default '',
+  map_url text not null default '',
+  review_link text not null default '',
+  msg_tpl text not null default '',
+  -- 7 eleman, Pazartesi..Pazar: {"open":true,"s":"09:00","e":"21:00"}
+  hours jsonb not null default '[]'
+);
+
+create table if not exists public.services (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  price int not null default 0 check (price >= 0),
+  price_max int check (price_max is null or price_max >= price),
+  duration int not null default 30 check (duration between 5 and 600),
+  note text not null default '',
+  sort int not null default 0,
+  active boolean not null default true
+);
+
+create table if not exists public.staff (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  title text not null default 'Berber',
+  start_time time not null default '09:00',
+  end_time time not null default '21:00',
+  off_day int not null default -1 check (off_day between -1 and 6), -- 0=Pazartesi .. 6=Pazar, -1=yok
+  email text,
+  user_id uuid unique,
+  sort int not null default 0,
+  active boolean not null default true
+);
+
+create table if not exists public.admins (
+  user_id uuid primary key
+);
+
+create table if not exists public.appointments (
+  id uuid primary key default gen_random_uuid(),
+  customer_name text not null check (length(customer_name) between 2 and 80),
+  phone text not null check (length(regexp_replace(phone, '\D', '', 'g')) between 10 and 13),
+  service_id uuid references public.services(id) on delete set null,
+  service_name text not null,
+  staff_id uuid not null references public.staff(id),
+  day date not null,
+  at time not null,
+  duration int not null,
+  status text not null default 'pending' check (status in ('pending','approved','rejected','cancelled')),
+  consent boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists appointments_day on public.appointments(day, staff_id);
+
+create table if not exists public.tickets (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid not null references public.staff(id),
+  appointment_id uuid references public.appointments(id) on delete set null,
+  customer_name text not null check (length(customer_name) between 1 and 80),
+  phone text not null default '',
+  consent boolean not null default false,
+  status text not null default 'open' check (status in ('open','closed')),
+  pay text check (pay in ('Kart','Nakit')),
+  opened_at timestamptz not null default now(),
+  closed_at timestamptz,
+  closed_by uuid
+);
+create index if not exists tickets_closed on public.tickets(closed_at);
+
+create table if not exists public.ticket_items (
+  id uuid primary key default gen_random_uuid(),
+  ticket_id uuid not null references public.tickets(id) on delete cascade,
+  service_name text not null,
+  list_price int not null check (list_price >= 0),
+  price int not null check (price >= 0)
+);
+
+-- ---------- Yardımcı fonksiyonlar ----------
+
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from admins where user_id = auth.uid());
+$$;
+
+create or replace function public.my_staff_id() returns uuid
+language sql stable security definer set search_path = public as $$
+  select id from staff where user_id = auth.uid() and active;
+$$;
+
+-- Giriş yapan çalışan, yönetimin girdiği e-posta adresiyle eşleşen çalışan kaydına bağlanır.
+create or replace function public.claim_staff() returns uuid
+language plpgsql security definer set search_path = public as $$
+declare sid uuid; em text;
+begin
+  if auth.uid() is null then return null; end if;
+  select id into sid from staff where user_id = auth.uid();
+  if sid is not null then return sid; end if;
+  select lower(email) into em from auth.users where id = auth.uid();
+  update staff set user_id = auth.uid()
+    where id = (select id from staff where lower(email) = em and user_id is null and active limit 1)
+    returning id into sid;
+  return sid;
+end $$;
+
+create or replace function public.salon_today() returns date
+language sql stable as $$ select (now() at time zone 'Europe/Istanbul')::date $$;
+
+create or replace function public.salon_now_min() returns int
+language sql stable as $$
+  select extract(hour from (now() at time zone 'Europe/Istanbul'))::int * 60
+       + extract(minute from (now() at time zone 'Europe/Istanbul'))::int
+$$;
+
+-- Tarih aralığındaki dolu saatler (isim veya telefon içermez). Herkese açık.
+create or replace function public.busy_slots(d1 date, d2 date)
+returns table(day date, staff_id uuid, at time, duration int)
+language sql stable security definer set search_path = public as $$
+  select day, staff_id, at, duration from appointments
+  where day between d1 and least(d2, d1 + 40) and status = 'approved';
+$$;
+
+-- Yönetim: ciro raporu (çalışan bazında). Salon toplamı satırların toplamıdır.
+create or replace function public.revenue_report(p_from timestamptz, p_to timestamptz default now() + interval '1 day')
+returns table(staff_id uuid, tickets int, total int, card int, list_total int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    select t.staff_id, count(distinct t.id)::int,
+      coalesce(sum(i.price), 0)::int,
+      coalesce(sum(i.price) filter (where t.pay = 'Kart'), 0)::int,
+      coalesce(sum(i.list_price), 0)::int
+    from tickets t join ticket_items i on i.ticket_id = t.id
+    where t.status = 'closed' and t.closed_at >= p_from and t.closed_at < p_to
+    group by t.staff_id;
+end $$;
+
+-- Bir çalışanın verilen gün ve saatte müsait olup olmadığı.
+create or replace function public.slot_ok(sid uuid, d date, t time, dur int, ignore_id uuid default null)
+returns boolean language plpgsql stable security definer set search_path = public as $$
+declare h jsonb; wd int; st staff; a int; b int; m int;
+begin
+  wd := (extract(isodow from d)::int) - 1;
+  select hours -> wd into h from settings where id = 1;
+  if h is null or not coalesce((h->>'open')::boolean, false) then return false; end if;
+  select * into st from staff where id = sid and active;
+  if not found or st.off_day = wd then return false; end if;
+  a := greatest(extract(epoch from (h->>'s')::time)::int / 60, extract(epoch from st.start_time)::int / 60);
+  b := least(extract(epoch from (h->>'e')::time)::int / 60, extract(epoch from st.end_time)::int / 60);
+  m := extract(epoch from t)::int / 60;
+  if m < a or m + dur > b then return false; end if;
+  return not exists (
+    select 1 from appointments x
+    where x.staff_id = sid and x.day = d and x.status = 'approved'
+      and (ignore_id is null or x.id <> ignore_id)
+      and m < extract(epoch from x.at)::int / 60 + x.duration
+      and extract(epoch from x.at)::int / 60 < m + dur);
+end $$;
+
+-- Müşterinin randevu talebi. Onay bekler, takvime girmez.
+create or replace function public.request_appointment(
+  p_name text, p_phone text, p_service uuid, p_staff uuid, p_day date, p_at time, p_consent boolean)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare sv services; sid uuid; new_id uuid; pend int;
+begin
+  select * into sv from services where id = p_service and active;
+  if not found then raise exception 'Hizmet bulunamadı'; end if;
+  if p_day < salon_today() or p_day > salon_today() + 30 then raise exception 'Geçersiz tarih'; end if;
+  if p_day = salon_today() and extract(epoch from p_at)::int / 60 <= salon_now_min() + 30 then
+    raise exception 'Bu saat geçti'; end if;
+  if extract(minute from p_at)::int % 30 <> 0 then raise exception 'Geçersiz saat'; end if;
+  -- aynı telefondan çok sayıda bekleyen talep engellenir
+  select count(*) into pend from appointments
+    where regexp_replace(phone, '\D', '', 'g') = regexp_replace(p_phone, '\D', '', 'g') and status = 'pending';
+  if pend >= 3 then raise exception 'Bu numarayla bekleyen çok fazla talep var'; end if;
+  if p_staff is not null then
+    if not slot_ok(p_staff, p_day, p_at, sv.duration) then raise exception 'Seçilen saat dolu'; end if;
+    sid := p_staff;
+  else
+    select id into sid from staff where active and slot_ok(id, p_day, p_at, sv.duration) order by sort, name limit 1;
+    if sid is null then raise exception 'Seçilen saat dolu'; end if;
+  end if;
+  insert into appointments(customer_name, phone, service_id, service_name, staff_id, day, at, duration, consent)
+    values (trim(p_name), trim(p_phone), sv.id, sv.name, sid, p_day, p_at, sv.duration, coalesce(p_consent, false))
+    returning id into new_id;
+  return new_id;
+end $$;
+
+-- Yönetim: randevu onayı (çakışma kontrolüyle).
+create or replace function public.approve_appointment(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare ap appointments;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  select * into ap from appointments where id = p_id for update;
+  if not found or ap.status <> 'pending' then raise exception 'Talep bulunamadı'; end if;
+  if exists (select 1 from appointments x where x.staff_id = ap.staff_id and x.day = ap.day and x.status = 'approved'
+      and x.id <> ap.id
+      and extract(epoch from ap.at)::int / 60 < extract(epoch from x.at)::int / 60 + x.duration
+      and extract(epoch from x.at)::int / 60 < extract(epoch from ap.at)::int / 60 + ap.duration) then
+    raise exception 'Bu saatte onaylı başka randevu var';
+  end if;
+  update appointments set status = 'approved' where id = p_id;
+end $$;
+
+-- Yönetim: adisyon kapatma. p_prices: [{"id":"<kalem id>","price":1000}, ...]
+create or replace function public.close_ticket(p_id uuid, p_pay text, p_prices jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare x jsonb;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_pay not in ('Kart','Nakit') then raise exception 'Ödeme şekli geçersiz'; end if;
+  perform 1 from tickets where id = p_id and status = 'open' for update;
+  if not found then raise exception 'Açık adisyon bulunamadı'; end if;
+  for x in select * from jsonb_array_elements(coalesce(p_prices, '[]'::jsonb)) loop
+    update ticket_items set price = greatest(0, (x->>'price')::int)
+      where id = (x->>'id')::uuid and ticket_id = p_id;
+  end loop;
+  update tickets set status = 'closed', pay = p_pay, closed_at = now(), closed_by = auth.uid() where id = p_id;
+end $$;
+
+-- Çalışan: adisyon açma. p_items: [{"service_id":"...","price":1500}, ...]
+-- Fiyat aralığı olan hizmette fiyat aralık içinde olmalı; diğerlerinde liste fiyatı kullanılır.
+create or replace function public.open_ticket(p_name text, p_phone text, p_consent boolean, p_items jsonb, p_appointment uuid default null)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare sid uuid; tid uuid; x jsonb; sv services; pr int;
+begin
+  sid := my_staff_id();
+  if sid is null then raise exception 'Çalışan hesabı bulunamadı'; end if;
+  if jsonb_array_length(coalesce(p_items, '[]'::jsonb)) = 0 then raise exception 'En az bir hizmet seçin'; end if;
+  insert into tickets(staff_id, appointment_id, customer_name, phone, consent)
+    values (sid, p_appointment, trim(p_name), trim(coalesce(p_phone, '')), coalesce(p_consent, false))
+    returning id into tid;
+  for x in select * from jsonb_array_elements(p_items) loop
+    select * into sv from services where id = (x->>'service_id')::uuid;
+    if not found then raise exception 'Hizmet bulunamadı'; end if;
+    pr := coalesce((x->>'price')::int, sv.price);
+    if sv.price_max is null then pr := sv.price;
+    elsif pr < sv.price or pr > sv.price_max then raise exception '% fiyatı aralık dışında', sv.name; end if;
+    insert into ticket_items(ticket_id, service_name, list_price, price) values (tid, sv.name, pr, pr);
+  end loop;
+  return tid;
+end $$;
+
+-- ---------- Satır düzeyi güvenlik (RLS) ----------
+
+alter table public.settings enable row level security;
+alter table public.services enable row level security;
+alter table public.staff enable row level security;
+alter table public.admins enable row level security;
+alter table public.appointments enable row level security;
+alter table public.tickets enable row level security;
+alter table public.ticket_items enable row level security;
+
+drop policy if exists settings_read on public.settings;
+create policy settings_read on public.settings for select using (true);
+drop policy if exists settings_admin on public.settings;
+create policy settings_admin on public.settings for update using (is_admin()) with check (is_admin());
+
+drop policy if exists services_read on public.services;
+create policy services_read on public.services for select using (true);
+drop policy if exists services_admin on public.services;
+create policy services_admin on public.services for all using (is_admin()) with check (is_admin());
+
+drop policy if exists staff_read on public.staff;
+create policy staff_read on public.staff for select using (true);
+drop policy if exists staff_admin on public.staff;
+create policy staff_admin on public.staff for all using (is_admin()) with check (is_admin());
+
+drop policy if exists admins_self on public.admins;
+create policy admins_self on public.admins for select using (user_id = auth.uid());
+
+drop policy if exists appt_read on public.appointments;
+create policy appt_read on public.appointments for select
+  using (is_admin() or (staff_id = my_staff_id() and status = 'approved'));
+drop policy if exists appt_admin on public.appointments;
+create policy appt_admin on public.appointments for update using (is_admin()) with check (is_admin());
+
+drop policy if exists tickets_read on public.tickets;
+create policy tickets_read on public.tickets for select using (is_admin() or staff_id = my_staff_id());
+drop policy if exists tickets_admin on public.tickets;
+create policy tickets_admin on public.tickets for delete using (is_admin());
+
+drop policy if exists items_read on public.ticket_items;
+create policy items_read on public.ticket_items for select
+  using (exists (select 1 from tickets t where t.id = ticket_id and (is_admin() or t.staff_id = my_staff_id())));
+
+-- staff.email ve staff.user_id herkese açık okunmasın
+revoke select on public.staff from anon, authenticated;
+grant select (id, name, title, start_time, end_time, off_day, sort, active) on public.staff to anon, authenticated;
+grant select (email, user_id) on public.staff to authenticated;
+
+-- Fonksiyon yetkileri
+revoke execute on function public.approve_appointment(uuid), public.close_ticket(uuid, text, jsonb),
+  public.revenue_report(timestamptz, timestamptz),
+  public.open_ticket(text, text, boolean, jsonb, uuid), public.claim_staff() from anon;
+grant execute on function public.busy_slots(date, date), public.request_appointment(text, text, uuid, uuid, date, time, boolean)
+  to anon, authenticated;
+
+-- ---------- Başlangıç verisi ----------
+
+insert into public.settings (id, addr, phone, phone2, pn1, pn2, map_url, review_link, msg_tpl, hours) values (1,
+  'Yeni Mah. Abdulhalik Renda Cad. No: 42/E, Pendik / İstanbul',
+  '0534 861 48 41', '0537 604 67 52', 'Kenan Eriş', 'Gökhan Öztokcan',
+  'https://www.google.com/maps?cid=12802978503614268283',
+  '',
+  'Merhaba {ad}, bugün The Hair Lounge''u tercih ettiğiniz için teşekkür ederiz. Memnun kaldıysanız Google''da yorum bırakır mısınız? {link}',
+  '[{"open":true,"s":"09:00","e":"21:00"},{"open":true,"s":"09:00","e":"21:00"},{"open":true,"s":"09:00","e":"21:00"},
+    {"open":true,"s":"09:00","e":"21:00"},{"open":true,"s":"09:00","e":"21:00"},{"open":true,"s":"09:00","e":"21:00"},
+    {"open":false,"s":"09:00","e":"21:00"}]')
+on conflict (id) do nothing;
+
+insert into public.services (name, price, price_max, duration, note, sort)
+select * from (values
+  ('Saç kesimi', 1200, null::int, 45, '', 1),
+  ('Sakal kesimi', 500, null, 30, '', 2),
+  ('Saç + sakal kesimi', 1500, null, 60, '', 3),
+  ('Kaş alımı', 500, null, 15, '', 4),
+  ('Fön', 500, null, 20, '', 5),
+  ('Cilt bakımı', 1500, null, 45, '', 6),
+  ('Yeni nesil perma', 4000, 8000, 120, 'Fiyat saç boyu ve yoğunluğuna göre belirlenir', 7),
+  ('Keratin bakımı', 2500, 5000, 120, 'Fiyat saç boyu ve yoğunluğuna göre belirlenir', 8),
+  ('Çocuk kesimi', 800, null, 30, '', 9),
+  ('Beyaz kapama', 1500, null, 45, '', 10)
+) v where not exists (select 1 from public.services);

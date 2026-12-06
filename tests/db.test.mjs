@@ -1,0 +1,127 @@
+// Veritabanı şemasını gerçek bir PostgreSQL üzerinde dener.
+// Supabase'in auth şeması ve rolleri basitçe taklit edilir.
+// Kullanım: PGHOST=... PGPORT=... PGUSER=postgres npm run test:db
+import pg from 'pg';
+import { readFileSync } from 'node:fs';
+
+const admin = new pg.Client({ database: 'postgres' });
+await admin.connect();
+await admin.query('drop database if exists thl_test');
+await admin.query('create database thl_test');
+await admin.end();
+const db = new pg.Client({ database: 'thl_test' });
+await db.connect();
+await db.query(`do $$ begin
+  if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
+  if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
+end $$`);
+db.exec = sql => db.query(sql);
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'GEÇTİ ' : 'HATA  ') + m); if (!c) fails++; };
+
+await db.exec(`
+  create schema auth;
+  create table auth.users(id uuid primary key, email text);
+  create function auth.uid() returns uuid language sql stable as
+    $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+  grant usage on schema auth to anon, authenticated;
+  grant usage on schema public to anon, authenticated;
+  alter default privileges in schema public grant all on tables to anon, authenticated;
+  alter default privileges in schema public grant all on functions to anon, authenticated;
+`);
+await db.exec(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
+
+const ADMIN = '00000000-0000-0000-0000-00000000000a';
+const MERT = '00000000-0000-0000-0000-00000000000b';
+const EMRE = '00000000-0000-0000-0000-00000000000c';
+await db.exec(`
+  insert into auth.users values ('${ADMIN}','kenan@ornek.com'),('${MERT}','mert@ornek.com'),('${EMRE}','emre@ornek.com');
+  insert into admins values ('${ADMIN}');
+  insert into staff(name, email, sort) values ('Mert','mert@ornek.com',1),('Emre','Emre@Ornek.com',2);
+`);
+
+async function as(role, uid, sql, params) {
+  await db.exec(`reset role; select set_config('test.uid', '${uid || ''}', false); set role ${role};`);
+  try { return await db.query(sql, params); } finally { await db.exec('reset role'); }
+}
+async function fails_(role, uid, sql, params) {
+  try { await as(role, uid, sql, params); return null; } catch (e) { return e.message; }
+}
+
+// İleri bir Pazartesi (salon açık)
+const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7));
+const MON = d.toISOString().slice(0, 10);
+const sun = new Date(d); sun.setDate(d.getDate() + 6);
+const SUN = sun.toISOString().slice(0, 10);
+const svc = (await db.query(`select id from services where name='Saç kesimi'`)).rows[0].id;
+const perma = (await db.query(`select id from services where name='Yeni nesil perma'`)).rows[0].id;
+const sakal = (await db.query(`select id from services where name='Sakal kesimi'`)).rows[0].id;
+const mert = (await db.query(`select id from staff where name='Mert'`)).rows[0].id;
+
+// Herkese açık okuma
+ok((await as('anon', null, `select name from services`)).rows.length === 10, 'Ziyaretçi hizmet listesini görür');
+ok(!!(await fails_('anon', null, `select email from staff`)), 'Ziyaretçi çalışan e-postalarını göremez');
+ok((await as('anon', null, `select name from staff`)).rows.length === 2, 'Ziyaretçi çalışan isimlerini görür');
+
+// Randevu talebi
+const r1 = await as('anon', null, `select request_appointment('Ali Veli','0532 111 22 33',$1,$2,$3,'10:00',true) id`, [svc, mert, MON]);
+ok(!!r1.rows[0].id, 'Ziyaretçi randevu talebi gönderir');
+ok((await as('anon', null, `select * from appointments`)).rows.length === 0, 'Ziyaretçi randevuları göremez');
+ok((await as('anon', null, `select * from busy_slots($1,$1)`, [MON])).rows.length === 0, 'Bekleyen talep takvime girmez');
+ok(!!(await fails_('anon', null, `select request_appointment('X Y','0532 111 22 34',$1,$2,$3,'10:00',false)`, [svc, mert, SUN])), 'Pazar günü talep reddedilir');
+ok(!!(await fails_('anon', null, `select request_appointment('X Y','0532 111 22 34',$1,$2,$3,'20:30',false)`, [svc, mert, MON])), 'Kapanışı aşan talep reddedilir');
+ok(!!(await fails_('anon', null, `update appointments set status='approved'`)) || (await db.query(`select status from appointments`)).rows[0].status === 'pending', 'Ziyaretçi randevu onaylayamaz');
+const r2 = await as('anon', null, `select request_appointment('Can Kaya','0532 111 22 35',$1,$2,$3,'10:00',false) id`, [sakal, mert, MON]);
+ok(!!(await fails_('authenticated', MERT, `select approve_appointment($1)`, [r1.rows[0].id])), 'Çalışan randevu onaylayamaz');
+
+// Yönetim onayı
+await as('authenticated', ADMIN, `select approve_appointment($1)`, [r1.rows[0].id]);
+ok((await as('anon', null, `select * from busy_slots($1,$1)`, [MON])).rows.length === 1, 'Onaylanan randevu takvime girer');
+ok(!!(await fails_('authenticated', ADMIN, `select approve_appointment($1)`, [r2.rows[0].id])), 'Çakışan ikinci talep onaylanamaz');
+ok(!!(await fails_('anon', null, `select request_appointment('Z Z','0532 111 22 36',$1,$2,$3,'10:30',false)`, [svc, mert, MON])), 'Onaylı saate yeni talep alınmaz');
+const any = await as('anon', null, `select request_appointment('Fark Etmez','0532 111 22 37',$1,null,$2,'10:00',false) id`, [svc, MON]);
+const anyStaff = (await db.query(`select s.name from appointments a join staff s on s.id=a.staff_id where a.id=$1`, [any.rows[0].id])).rows[0].name;
+ok(anyStaff === 'Emre', '"Fark etmez" seçilince boş berbere atanır');
+
+// Çalışan hesabı bağlama
+const c1 = await as('authenticated', EMRE, `select claim_staff() id`);
+ok(!!c1.rows[0].id, 'Çalışan e-postasıyla (büyük-küçük harf farkına rağmen) hesabına bağlanır');
+await as('authenticated', MERT, `select claim_staff()`);
+
+// Adisyon
+ok(!!(await fails_('anon', null, `select open_ticket('A','0532',false,$1)`, [JSON.stringify([{ service_id: svc }])])), 'Ziyaretçi adisyon açamaz');
+const t1 = await as('authenticated', MERT, `select open_ticket('Ali Veli','0532 111 22 33',true,$1) id`, [JSON.stringify([{ service_id: svc, price: 1 }, { service_id: perma, price: 6000 }])]);
+const items = (await db.query(`select service_name, price from ticket_items where ticket_id=$1 order by service_name`, [t1.rows[0].id])).rows;
+ok(items.find(i => i.service_name === 'Saç kesimi').price === 1200, 'Sabit fiyatlı hizmette çalışan fiyatı değiştiremez');
+ok(items.find(i => i.service_name === 'Yeni nesil perma').price === 6000, 'Aralıklı hizmette girilen fiyat kaydedilir');
+ok(!!(await fails_('authenticated', MERT, `select open_ticket('B','0532',false,$1)`, [JSON.stringify([{ service_id: perma, price: 9000 }])])), 'Aralık dışı fiyat reddedilir');
+ok((await as('authenticated', EMRE, `select * from tickets`)).rows.length === 0, 'Çalışan başkasının adisyonunu göremez');
+ok((await as('authenticated', MERT, `select * from tickets`)).rows.length === 1, 'Çalışan kendi adisyonunu görür');
+ok(!!(await fails_('authenticated', MERT, `select close_ticket($1,'Kart','[]')`, [t1.rows[0].id])), 'Çalışan adisyonu kapatamaz');
+await as('authenticated', MERT, `update tickets set status='closed'`);
+ok((await db.query(`select status from tickets`)).rows[0].status === 'open', 'Çalışan adisyon durumunu doğrudan değiştiremez');
+const itemId = (await db.query(`select id from ticket_items where ticket_id=$1 and service_name='Saç kesimi'`, [t1.rows[0].id])).rows[0].id;
+await as('authenticated', ADMIN, `select close_ticket($1,'Nakit',$2)`, [t1.rows[0].id, JSON.stringify([{ id: itemId, price: 1000 }])]);
+const closed = (await db.query(`select t.status, t.pay, sum(i.price)::int total, sum(i.list_price)::int list from tickets t join ticket_items i on i.ticket_id=t.id group by t.id`)).rows[0];
+ok(closed.status === 'closed' && closed.pay === 'Nakit' && closed.total === 7000 && closed.list === 7200, 'Yönetim ücreti değiştirip adisyonu kapatır, liste fiyatı saklanır');
+ok(!!(await fails_('authenticated', ADMIN, `select close_ticket($1,'Kart','[]')`, [t1.rows[0].id])), 'Kapalı adisyon tekrar kapatılamaz');
+
+// Ciro raporu
+ok(!!(await fails_('authenticated', MERT, `select * from revenue_report(now() - interval '1 day')`)), 'Çalışan salon cirosunu göremez');
+const rep = (await as('authenticated', ADMIN, `select * from revenue_report(now() - interval '1 day')`)).rows;
+ok(rep.length === 1 && rep[0].total === 7000 && rep[0].card === 0 && rep[0].list_total === 7200 && rep[0].tickets === 1, 'Yönetim ciro raporunu doğru alır');
+
+// Ayarlar
+await as('authenticated', MERT, `update services set price=1 where id=$1`, [svc]);
+ok((await db.query(`select price from services where id=$1`, [svc])).rows[0].price === 1200, 'Çalışan fiyat değiştiremez');
+await as('authenticated', ADMIN, `update services set price=1300 where id=$1`, [svc]);
+ok((await db.query(`select price from services where id=$1`, [svc])).rows[0].price === 1300, 'Yönetim fiyat değiştirir');
+
+// Spam sınırı
+for (const t of ['13:00', '14:00']) await as('anon', null, `select request_appointment('S P','0555 999 88 77',$1,null,$2,$3,false)`, [sakal, MON, t]);
+await as('anon', null, `select request_appointment('S P','0555 999 88 77',$1,null,$2,'15:00',false)`, [sakal, MON]);
+ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 77',$1,null,$2,'16:00',false)`, [sakal, MON])), 'Aynı numaradan 3\'ten fazla bekleyen talep engellenir');
+
+console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
+await db.end();
+process.exit(fails ? 1 : 0);

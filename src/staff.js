@@ -1,0 +1,105 @@
+import { sb, configured, $, tl, esc, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout } from './lib.js';
+
+const root = $('root');
+let me = null, services = [], tickets = [], appts = [], picked = [], fromAppt = null;
+
+async function load() {
+  const monthStart = since('ay').toISOString();
+  const [sv, tk, ap] = await Promise.all([
+    must(sb.from('services').select('id,name,price,price_max,duration').eq('active', true).order('sort')),
+    must(sb.from('tickets').select('id,customer_name,status,opened_at,closed_at,ticket_items(service_name,price)')
+      .eq('staff_id', me.id).or(`status.eq.open,closed_at.gte."${monthStart}"`).order('opened_at', { ascending: false })),
+    must(sb.from('appointments').select('id,customer_name,phone,service_id,service_name,day,at,duration,consent')
+      .eq('staff_id', me.id).eq('status', 'approved').gte('day', ds(new Date())).order('day').order('at').limit(20)),
+  ]);
+  services = sv; tickets = tk; appts = ap;
+}
+
+function renderPicked() {
+  const svc = id => services.find(s => s.id === id) || {};
+  if (!$('pickPr').contains(document.activeElement)) {
+    $('pickPr').innerHTML = picked.filter(x => svc(x.id).price_max).map(x => {
+      const s = svc(x.id);
+      return `<label for="pp-${s.id}">${esc(s.name)} fiyatı (${pr(s)})</label><input id="pp-${s.id}" type="number" step="250" min="${s.price}" max="${s.price_max}" value="${x.p}" data-pp="${s.id}">`;
+    }).join('');
+  }
+  $('pickTot').textContent = tl(picked.reduce((a, x) => a + x.p, 0));
+}
+
+function render() {
+  $('me').textContent = me.name;
+  $('pick').innerHTML = services.map(s => `<button type="button" class="chip" data-s="${s.id}" aria-pressed="${picked.some(x => x.id === s.id)}">${esc(s.name)} · ${pr(s)}</button>`).join('');
+  renderPicked();
+  const k = p => tickets.filter(t => t.status === 'closed' && new Date(t.closed_at) >= since(p));
+  $('myKpi').innerHTML = [['Bugünkü cirom', 'gun'], ['Bu hafta', 'hafta'], ['Bu ay', 'ay']].map(([l, p]) => {
+    const a = k(p);
+    return `<div class="kpi"><span>${l}</span><b>${tl(a.reduce((x, t) => x + sum(t), 0))}</b><span>${a.length} adisyon</span></div>`;
+  }).join('');
+  $('myAppts').innerHTML = appts.length ? appts.map(a => `<div class="tk"><header><b>${esc(hm(a.at))} · ${esc(a.customer_name)}</b><span class="tag">${esc(fmtD(a.day))}</span></header><p class="note" style="margin:6px 0 8px">${esc(a.service_name)} · ${a.duration} dk</p><button class="btn sm" data-fill="${a.id}">Bu randevudan adisyon aç</button></div>`).join('') : '<p class="empty">Onaylı randevun yok.</p>';
+  const op = tickets.filter(t => t.status === 'open');
+  $('myOpen').innerHTML = op.length ? op.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}</b><span class="tag">Açık · ${fmtT(t.opened_at)}</span></header><ul>${t.ticket_items.map(i => `<li>${esc(i.service_name)} – ${tl(i.price)}</li>`).join('')}</ul><div class="tot" style="margin:0"><span>Toplam</span><span class="price">${tl(sum(t))}</span></div><p class="note" style="margin:6px 0 0">Kapatılması için yönetimde bekliyor.</p></div>`).join('') : '<p class="empty">Açık adisyonun yok.</p>';
+}
+
+function bind() {
+  $('pick').addEventListener('click', e => {
+    const b = e.target.closest('[data-s]'); if (!b) return;
+    const s = services.find(x => x.id === b.dataset.s);
+    picked = picked.some(x => x.id === s.id) ? picked.filter(x => x.id !== s.id) : [...picked, { id: s.id, p: s.price }];
+    render();
+  });
+  $('pickPr').addEventListener('input', e => {
+    const x = picked.find(v => v.id === e.target.dataset.pp);
+    if (x) { x.p = Math.max(0, +e.target.value || 0); renderPicked(); }
+  });
+  $('myAppts').addEventListener('click', e => {
+    const b = e.target.closest('[data-fill]'); if (!b) return;
+    const a = appts.find(x => x.id === b.dataset.fill);
+    fromAppt = a.id;
+    $('cName').value = a.customer_name; $('cPhone').value = a.phone; $('cMk').checked = !!a.consent;
+    const s = services.find(x => x.id === a.service_id);
+    if (s && !picked.some(x => x.id === s.id)) picked.push({ id: s.id, p: s.price });
+    render(); $('newTk').scrollIntoView({ behavior: 'smooth' });
+  });
+  let busy = false;
+  $('newTk').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (busy) return;
+    const n = $('cName').value.trim(), p = $('cPhone').value.trim();
+    if (!picked.length) { $('formMsg').textContent = 'En az bir hizmet seçin.'; return; }
+    if (p.replace(/\D/g, '').length < 10) { $('formMsg').textContent = 'Telefon numarası eksik görünüyor.'; return; }
+    for (const x of picked) {
+      const s = services.find(v => v.id === x.id);
+      if (s.price_max && (x.p < s.price || x.p > s.price_max)) { $('formMsg').textContent = `${s.name} fiyatı ${pr(s)} aralığında olmalı.`; return; }
+    }
+    busy = true; $('formMsg').textContent = 'Kaydediliyor…';
+    const { error } = await sb.rpc('open_ticket', {
+      p_name: n, p_phone: p, p_consent: $('cMk').checked,
+      p_items: picked.map(x => ({ service_id: x.id, price: x.p })), p_appointment: fromAppt,
+    });
+    busy = false;
+    if (error) { $('formMsg').textContent = errText(error); return; }
+    picked = []; fromAppt = null; $('cName').value = ''; $('cPhone').value = ''; $('cMk').checked = false;
+    $('formMsg').textContent = 'Adisyon açıldı. Kapatma yönetimde.';
+    await refresh();
+  });
+}
+
+async function refresh() {
+  try { await load(); render(); } catch (e) { $('formMsg').textContent = 'Yenilenemedi: ' + errText(e); }
+}
+
+(async () => {
+  if (!configured) return notConfigured(root);
+  await requireLogin(root, 'Çalışan girişi');
+  $('out').hidden = false; $('out').onclick = logout;
+  const { data: sid, error } = await sb.rpc('claim_staff');
+  if (error || !sid) {
+    root.innerHTML = '<div class="box login"><h3>Hesabınız bir çalışana bağlı değil</h3><p>Yönetimin, Ayarlar > Çalışanlar bölümünde sizin e-posta adresinizi girmesi gerekiyor. Sonra tekrar giriş yapın.</p></div>';
+    return;
+  }
+  me = await must(sb.from('staff').select('id,name').eq('id', sid).single());
+  root.innerHTML = $('ui').innerHTML;
+  bind();
+  await refresh();
+  setInterval(() => { if (!document.hidden && !root.contains(document.activeElement)) refresh(); }, 60000);
+})();

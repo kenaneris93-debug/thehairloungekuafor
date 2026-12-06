@@ -1,0 +1,195 @@
+import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, first, sum, since, errText, must, notConfigured, requireLogin, logout } from './lib.js';
+
+const root = $('root');
+const D = { settings: null, services: [], staff: [], pending: [], approved: [], open: [], closed: [], report: [] };
+let tab = 'masa', period = 'ay', flash = null;
+
+const stName = id => (D.staff.find(s => s.id === id) || { name: '?' }).name;
+const msgFor = t => (D.settings.msg_tpl || '').replace('{ad}', first(t.customer_name)).replace('{link}', D.settings.review_link || '');
+const okMsg = a => `Merhaba ${first(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} için ${a.service_name} randevunuz onaylandı (berber: ${stName(a.staff_id)}). The Hair Lounge, ${D.settings.addr}`;
+const noMsg = a => `Merhaba ${first(a.customer_name)}, maalesef ${fmtD(a.day)} saat ${hm(a.at)} için randevu talebinizi karşılayamıyoruz. Başka bir saat için bize yazabilirsiniz. The Hair Lounge`;
+const clash = a => D.approved.some(x => x.staff_id === a.staff_id && x.day === a.day && x.id !== a.id && toM(a.at) < toM(x.at) + x.duration && toM(x.at) < toM(a.at) + a.duration);
+
+async function load() {
+  const today = ds(new Date());
+  const [settings, services, staff, pending, approved, open, closed, report] = await Promise.all([
+    must(sb.from('settings').select('*').eq('id', 1).single()),
+    must(sb.from('services').select('*').eq('active', true).order('sort')),
+    must(sb.from('staff').select('*').order('sort')),
+    must(sb.from('appointments').select('*').eq('status', 'pending').gte('day', today).order('day').order('at')),
+    must(sb.from('appointments').select('*').eq('status', 'approved').gte('day', today).order('day').order('at')),
+    must(sb.from('tickets').select('*,ticket_items(*)').eq('status', 'open').order('opened_at')),
+    must(sb.from('tickets').select('*,ticket_items(*)').eq('status', 'closed').order('closed_at', { ascending: false }).limit(15)),
+    must(sb.rpc('revenue_report', { p_from: since(period).toISOString() })),
+  ]);
+  Object.assign(D, { settings, services, staff, pending, approved, open, closed, report });
+}
+
+function render() {
+  const T = [['masa', 'Masa', D.pending.length], ['ciro', 'Ciro'], ['randevu', 'Randevular'], ['ayar', 'Ayarlar']];
+  $('tabs').innerHTML = T.map(([k, l, n]) => `<button class="chip" data-tab="${k}" aria-pressed="${tab === k}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
+  for (const [k] of T) $('t-' + k).hidden = tab !== k;
+  const f = flash;
+  $('flash').innerHTML = !f ? '' : f.text
+    ? `<div class="alert"><b>${esc(f.title)}</b><p>${esc(f.text)}</p><a class="btn wa sm" href="${esc(wa(f.phone, f.text))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a> <span class="note">Alıcı: ${esc(f.phone)}</span></div>`
+    : `<div class="alert" style="border-color:${f.err ? '#c8202f' : 'var(--line)'};background:var(--card)"><b>${esc(f.title)}</b>${f.note ? `<p>${esc(f.note)}</p>` : ''}</div>`;
+
+  $('pend').innerHTML = D.pending.length ? D.pending.map(a => {
+    const c = clash(a);
+    return `<div class="tk"><header><b>${esc(a.customer_name)}</b><span class="tag">${esc(stName(a.staff_id))}</span></header><p style="margin:6px 0">${esc(fmtD(a.day))} · <b>${esc(hm(a.at))}</b><br><span class="note">${esc(a.service_name)} · ${a.duration} dk · ${esc(a.phone)}${a.consent ? '' : ' · mesaj izni yok'}</span></p>${c ? '<p class="warn">Bu saatte onaylı başka randevu var.</p>' : ''}<div class="row"><button class="btn sm" data-ok="${a.id}" ${c ? 'disabled style="opacity:.5"' : ''}>Onayla</button><button class="btn ghost sm" data-no="${a.id}" style="color:var(--ink)">Reddet</button></div></div>`;
+  }).join('') : '<p class="empty">Bekleyen randevu talebi yok.</p>';
+
+  if (!$('allOpen').contains(document.activeElement)) {
+    $('allOpen').innerHTML = D.open.length ? D.open.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}</b><span class="tag">${esc(stName(t.staff_id))} · ${fmtT(t.opened_at)}</span></header>${t.consent ? '' : '<p class="note" style="margin:6px 0 0">Mesaj izni yok</p>'}<div class="items">${t.ticket_items.map(i => `<label class="it" for="ip-${i.id}"><span>${esc(i.service_name)}${i.price !== i.list_price ? `<small>Liste fiyatı ${tl(i.list_price)}</small>` : ''}</span><input type="number" min="0" step="50" id="ip-${i.id}" data-tid="${t.id}" data-iid="${i.id}" value="${i.price}" aria-label="${esc(i.service_name)} ücreti"></label>`).join('')}</div><div class="tot" style="margin:0 0 10px"><span>Toplam</span><span class="price" id="tt-${t.id}">${tl(sum(t))}</span></div><div class="row"><select id="pay-${t.id}" aria-label="Ödeme şekli"><option>Kart</option><option>Nakit</option></select><button class="btn sm" data-close="${t.id}">Adisyonu kapat</button></div></div>`).join('') : '<p class="empty">Açık adisyon yok.</p>';
+  }
+
+  const P = [['gun', 'Bugün'], ['hafta', 'Bu hafta'], ['ay', 'Bu ay'], ['tum', 'Tüm zamanlar']];
+  $('period').innerHTML = P.map(([k, l]) => `<button class="chip" data-p="${k}" aria-pressed="${period === k}">${l}</button>`).join('');
+  const total = D.report.reduce((a, r) => a + r.total, 0), count = D.report.reduce((a, r) => a + r.tickets, 0);
+  const card = D.report.reduce((a, r) => a + r.card, 0), list = D.report.reduce((a, r) => a + r.list_total, 0);
+  $('salonKpi').innerHTML = `<div class="kpi"><span>Salon cirosu</span><b>${tl(total)}</b>${list > total ? `<span>İndirim ${tl(list - total)}</span>` : ''}</div><div class="kpi"><span>Adisyon</span><b>${count}</b></div><div class="kpi"><span>Ortalama adisyon</span><b>${tl(count ? total / count : 0)}</b></div><div class="kpi"><span>Kart</span><b>${tl(card)}</b><span>Nakit ${tl(total - card)}</span></div>`;
+  const per = D.staff.filter(s => s.active || D.report.some(r => r.staff_id === s.id)).map(s => {
+    const r = D.report.find(x => x.staff_id === s.id) || { total: 0, tickets: 0 };
+    return { n: s.name + (s.active ? '' : ' (ayrıldı)'), v: r.total, k: r.tickets };
+  });
+  const mx = Math.max(1, ...per.map(p => p.v));
+  $('bars').innerHTML = per.map(p => `<div class="r"><span><b>${esc(p.n)}</b><small>${p.k} adisyon</small></span><div class="tr"><div class="fl" style="width:${(p.v / mx * 100).toFixed(1)}%"></div></div><span class="v">${tl(p.v)}</span></div>`).join('') + `<p class="note">Salon toplamı: <b>${tl(total)}</b>. Her adisyon onu açan berberin cirosuna yazılır.</p>`;
+  $('closedTbl').innerHTML = '<tr><th>Zaman</th><th>Müşteri</th><th>Berber</th><th class="n">Tutar</th><th>Mesaj</th></tr>' + D.closed.map(t => {
+    const lt = t.ticket_items.reduce((a, i) => a + i.list_price, 0);
+    return `<tr><td style="white-space:nowrap">${fmtT(t.closed_at)}</td><td>${esc(t.customer_name)}</td><td>${esc(stName(t.staff_id))}</td><td class="n">${tl(sum(t))}${lt !== sum(t) ? `<br><small class="note">liste ${tl(lt)}</small>` : ''}</td><td>${t.consent && t.phone ? `<a href="${esc(wa(t.phone, msgFor(t)))}" target="_blank" rel="noopener">Gönder</a>` : '<span class="note">İzin yok</span>'}</td></tr>`;
+  }).join('');
+
+  $('upc').innerHTML = D.approved.length ? '<div class="scroll"><table><tr><th>Gün</th><th>Saat</th><th>Müşteri</th><th>Hizmet</th><th>Berber</th><th></th></tr>' + D.approved.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td class="n">${esc(hm(a.at))}</td><td>${esc(a.customer_name)}<br><span class="note">${esc(a.phone)}</span></td><td>${esc(a.service_name)}</td><td>${esc(stName(a.staff_id))}</td><td><button class="x" data-cancel="${a.id}" aria-label="Randevuyu iptal et">✕</button></td></tr>`).join('') + '</table></div>' : '<p class="empty">Onaylı randevu yok.</p>';
+
+  if (tab === 'ayar' && !$('ayar').contains(document.activeElement)) renderSettings();
+}
+
+function renderSettings() {
+  const sl = D.settings;
+  const dayOpt = v => `<option value="-1" ${+v === -1 ? 'selected' : ''}>Yok</option>` + DAYS.map((d, i) => `<option value="${i}" ${+v === i ? 'selected' : ''}>${d}</option>`).join('');
+  const inp = (k, label, extra = '') => `<label for="s-${k}">${label}</label><input id="s-${k}" data-k="${k}" value="${esc(sl[k] || '')}" ${extra}>`;
+  $('ayar').innerHTML = `
+  <div class="box"><h3>Salon bilgileri</h3>
+    ${inp('addr', 'Adres')}
+    ${inp('pn1', 'Birinci numaranın sahibi')}${inp('phone', 'Telefon ve WhatsApp', 'inputmode="tel"')}
+    ${inp('pn2', 'İkinci numaranın sahibi')}${inp('phone2', 'İkinci telefon (boşsa sitede görünmez)', 'inputmode="tel"')}
+    ${inp('ig', 'Instagram kullanıcı adı (boşsa sitede görünmez)')}
+    ${inp('map_url', 'Google Haritalar linki')}
+    ${inp('review_link', 'Google yorum linki')}
+    ${inp('msg_tpl', 'Memnuniyet mesajı ({ad} ve {link} otomatik dolar)')}
+    <h3 style="margin-top:22px">Salon çalışma saatleri</h3>
+    ${(sl.hours || []).map((h, i) => `<div class="set h"><span>${DAYS[i]}</span><label class="chk" style="margin:0"><input type="checkbox" data-h="${i}:open" ${h.open ? 'checked' : ''} aria-label="${DAYS[i]} açık">Açık</label><input type="time" data-h="${i}:s" value="${esc(h.s)}" aria-label="${DAYS[i]} açılış"><input type="time" data-h="${i}:e" value="${esc(h.e)}" aria-label="${DAYS[i]} kapanış"></div>`).join('')}
+  </div>
+  <div>
+  <div class="box" style="margin-bottom:24px"><h3>Çalışanlar</h3>
+    ${D.staff.filter(s => s.active).map(s => `<div class="tk">
+      <div class="set st" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto"><input data-st="${s.id}:name" value="${esc(s.name)}" aria-label="İsim"><input data-st="${s.id}:title" value="${esc(s.title)}" aria-label="Unvan"><button class="x" data-delst="${s.id}" aria-label="${esc(s.name)} çalışanını kaldır">✕</button></div>
+      <div class="set st" style="grid-template-columns:7.5em 7.5em minmax(0,1fr)"><input type="time" data-st="${s.id}:start_time" value="${hm(s.start_time)}" aria-label="Mesai başlangıcı"><input type="time" data-st="${s.id}:end_time" value="${hm(s.end_time)}" aria-label="Mesai bitişi"><select data-st="${s.id}:off_day" aria-label="İzin günü">${dayOpt(s.off_day)}</select></div>
+      <label for="em-${s.id}" style="margin-top:0">Giriş e-postası ${s.user_id ? '<span class="ok">(hesap bağlı)</span>' : ''}</label><input id="em-${s.id}" type="email" data-st="${s.id}:email" value="${esc(s.email || '')}">
+    </div>`).join('')}
+    <button class="btn sm" id="addSt">+ Çalışan ekle</button>
+    <p class="note">Kaldırılan çalışanın geçmiş cirosu raporlarda kalır. Çalışanın giriş yapabilmesi için Supabase'de aynı e-postayla bir kullanıcı açılmalıdır (README).</p></div>
+  <div class="box"><h3>Hizmetler ve fiyatlar</h3>
+    <div class="set sv"><span class="hd">Hizmet</span><span class="hd">Fiyat ₺</span><span class="hd">En fazla ₺</span><span class="hd">Süre dk</span><span></span></div>
+    ${D.services.map(s => `<div class="set sv"><input data-sv="${s.id}:name" value="${esc(s.name)}" aria-label="Hizmet adı"><input type="number" min="0" step="50" data-sv="${s.id}:price" value="${s.price}" aria-label="Fiyat"><input type="number" min="0" step="50" data-sv="${s.id}:price_max" value="${s.price_max ?? ''}" placeholder="—" aria-label="En yüksek fiyat"><input type="number" min="5" step="5" data-sv="${s.id}:duration" value="${s.duration}" aria-label="Süre (dakika)"><button class="x" data-delsv="${s.id}" aria-label="${esc(s.name)} hizmetini kaldır">✕</button></div>`).join('')}
+    <button class="btn sm" id="addSv">+ Hizmet ekle</button>
+    <p class="note">"En fazla" doluysa fiyat aralık olarak gösterilir; gerçek tutarı berber adisyonda girer.</p></div>
+  </div>`;
+}
+
+const say = (t, err) => { $('saveMsg').textContent = t; $('saveMsg').className = err ? 'err' : 'note'; };
+async function saveField(el) {
+  const d = el.dataset, v = el.type === 'checkbox' ? el.checked : el.value;
+  try {
+    if (d.k) { D.settings[d.k] = v; await must(sb.from('settings').update({ [d.k]: v }).eq('id', 1)); }
+    else if (d.h) {
+      const [i, f] = d.h.split(':'); D.settings.hours[i][f] = v;
+      await must(sb.from('settings').update({ hours: D.settings.hours }).eq('id', 1));
+    } else if (d.st) {
+      const [id, f] = d.st.split(':');
+      const val = f === 'off_day' ? +v : f === 'email' ? (v.trim().toLowerCase() || null) : v;
+      await must(sb.from('staff').update({ [f]: val }).eq('id', id));
+      Object.assign(D.staff.find(s => s.id === id), { [f]: val });
+    } else if (d.sv) {
+      const [id, f] = d.sv.split(':');
+      const val = f === 'name' ? v : f === 'price_max' ? (+v > 0 ? +v : null) : Math.max(0, +v || 0);
+      await must(sb.from('services').update({ [f]: val }).eq('id', id));
+      Object.assign(D.services.find(s => s.id === id), { [f]: val });
+    } else return;
+    say('Kaydedildi.');
+  } catch (e) { say('Kaydedilemedi: ' + errText(e), true); }
+}
+
+function bind() {
+  $('refresh').onclick = refresh;
+  $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; render(); if (tab === 'ayar') renderSettings(); });
+  $('period').addEventListener('click', async e => { const b = e.target.closest('[data-p]'); if (!b) return; period = b.dataset.p; await refresh(); });
+  $('allOpen').addEventListener('input', e => {
+    const el = e.target; if (!el.dataset.tid) return;
+    const t = D.open.find(x => x.id === el.dataset.tid), i = t.ticket_items.find(x => x.id === el.dataset.iid);
+    i.price = Math.max(0, +el.value || 0); $('tt-' + t.id).textContent = tl(sum(t));
+  });
+  root.addEventListener('click', async e => {
+    const ok = e.target.closest('[data-ok]'), no = e.target.closest('[data-no]'), cl = e.target.closest('[data-close]'), cn = e.target.closest('[data-cancel]');
+    if (!(ok || no || cl || cn)) return;
+    const btn = e.target.closest('button'); btn.disabled = true;
+    try {
+      if (ok) {
+        const a = D.pending.find(x => x.id === ok.dataset.ok);
+        await must(sb.rpc('approve_appointment', { p_id: a.id }));
+        flash = { title: `${a.customer_name} randevusu onaylandı ve takvime girdi.`, text: okMsg(a), phone: a.phone };
+      } else if (no) {
+        const a = D.pending.find(x => x.id === no.dataset.no);
+        await must(sb.from('appointments').update({ status: 'rejected' }).eq('id', a.id));
+        flash = { title: `${a.customer_name} randevu talebi reddedildi.`, text: noMsg(a), phone: a.phone };
+      } else if (cl) {
+        document.activeElement?.blur?.();
+        const t = D.open.find(x => x.id === cl.dataset.close);
+        await must(sb.rpc('close_ticket', { p_id: t.id, p_pay: $('pay-' + t.id).value, p_prices: t.ticket_items.map(i => ({ id: i.id, price: i.price })) }));
+        flash = t.consent && t.phone
+          ? { title: `${t.customer_name} adisyonu kapandı (${tl(sum(t))}).`, text: msgFor(t), phone: t.phone }
+          : { title: `${t.customer_name} adisyonu kapandı (${tl(sum(t))}).`, note: 'Müşterinin mesaj izni yok; memnuniyet mesajı gönderilmeyecek.' };
+      } else if (cn) {
+        const a = D.approved.find(x => x.id === cn.dataset.cancel);
+        if (!window.confirm(`${a.customer_name} randevusu iptal edilsin mi?`)) { btn.disabled = false; return; }
+        await must(sb.from('appointments').update({ status: 'cancelled' }).eq('id', a.id));
+        flash = { title: `${a.customer_name} randevusu iptal edildi.`, text: noMsg(a), phone: a.phone };
+      }
+    } catch (err) { flash = { title: 'İşlem yapılamadı', note: errText(err), err: true }; }
+    await refresh(); scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  $('ayar').addEventListener('change', e => saveField(e.target));
+  $('ayar').addEventListener('click', async e => {
+    const dst = e.target.closest('[data-delst]'), dsv = e.target.closest('[data-delsv]');
+    try {
+      if (e.target.id === 'addSt') await must(sb.from('staff').insert({ name: 'Yeni çalışan', sort: D.staff.length + 1 }));
+      else if (e.target.id === 'addSv') await must(sb.from('services').insert({ name: 'Yeni hizmet', price: 0, duration: 30, sort: D.services.length + 1 }));
+      else if (dst) await must(sb.from('staff').update({ active: false }).eq('id', dst.dataset.delst));
+      else if (dsv) await must(sb.from('services').update({ active: false }).eq('id', dsv.dataset.delsv));
+      else return;
+      say('Kaydedildi.');
+    } catch (err) { say('Kaydedilemedi: ' + errText(err), true); }
+    document.activeElement?.blur?.();
+    await refresh(); renderSettings();
+  });
+}
+
+async function refresh() {
+  try { await load(); render(); }
+  catch (e) { flash = { title: 'Veriler yüklenemedi', note: errText(e), err: true }; render(); }
+}
+
+(async () => {
+  if (!configured) return notConfigured(root);
+  const session = await requireLogin(root, 'Yönetim girişi');
+  $('out').hidden = false; $('out').onclick = logout;
+  const adm = await sb.from('admins').select('user_id').eq('user_id', session.user.id).maybeSingle();
+  if (!adm.data) {
+    root.innerHTML = '<div class="box login"><h3>Bu hesabın yönetim yetkisi yok</h3><p>Yönetici hesabı README dosyasındaki adımla tanımlanır.</p></div>';
+    return;
+  }
+  root.innerHTML = $('ui').innerHTML;
+  bind();
+  await refresh();
+  setInterval(() => { if (!document.hidden && !root.contains(document.activeElement)) refresh(); }, 30000);
+})();

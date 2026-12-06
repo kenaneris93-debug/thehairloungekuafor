@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Çalışan paneli</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d0d0d">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="manifest" href="/calisan.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><img src="/logo-w.png" alt="The Hair Lounge"></a>
+  <div class="views"><button class="btn sm" id="out" hidden style="background:#fff;color:#111">Çıkış</button></div>
+</header>
+<main class="band pane"><div class="wrap" id="root"><p class="loading">Yükleniyor…</p></div></main>
+<template id="ui">
+  <div class="ptitle"><h1>Merhaba, <span id="me"></span></h1></div>
+  <div class="kpis" id="myKpi"></div>
+  <div class="grid2">
+    <div class="box"><h3>Yeni adisyon</h3>
+      <form id="newTk">
+        <label for="cName">Müşteri adı</label><input id="cName" required autocomplete="off">
+        <label for="cPhone">Telefon (WhatsApp)</label><input id="cPhone" inputmode="tel" placeholder="05xx xxx xx xx" required>
+        <label class="chk" for="cMk" style="margin-top:12px"><input type="checkbox" id="cMk"><span>Müşteri memnuniyet ve yorum mesajı almayı kabul etti.</span></label>
+        <label>Hizmetler</label><div class="chips" id="pick"></div>
+        <div id="pickPr"></div><div class="tot"><span>Toplam</span><span class="price" id="pickTot">0 ₺</span></div>
+        <button class="btn" type="submit" style="width:100%;justify-content:center">Adisyonu aç</button>
+        <p class="note" id="formMsg">Adisyonu yalnızca yönetim kapatabilir.</p>
+      </form></div>
+    <div>
+      <div class="box" style="margin-bottom:24px"><h3>Randevularım</h3><div id="myAppts"></div></div>
+      <div class="box"><h3>Açık adisyonlarım</h3><div id="myOpen"></div></div>
+    </div>
+  </div>
+</template>
+<script type="module" src="/src/staff.js"></script>
+</body>
+</html>
