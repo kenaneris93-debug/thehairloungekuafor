@@ -106,6 +106,22 @@ const closed = (await db.query(`select t.status, t.pay, sum(i.price)::int total,
 ok(closed.status === 'closed' && closed.pay === 'Nakit' && closed.total === 7000 && closed.list === 7200, 'Yönetim ücreti değiştirip adisyonu kapatır, liste fiyatı saklanır');
 ok(!!(await fails_('authenticated', ADMIN, `select close_ticket($1,'Kart','[]')`, [t1.rows[0].id])), 'Kapalı adisyon tekrar kapatılamaz');
 
+// Takvimden randevu
+const emre = (await db.query(`select id from staff where name='Emre'`)).rows[0].id;
+ok(!!(await fails_('authenticated', MERT, `select save_appointment(null,'A B','',$1,$2,$3,'18:00',false)`, [svc, emre, MON])), 'Çalışan başka berberin takvimine randevu yazamaz');
+const own = await as('authenticated', MERT, `select save_appointment(null,'Kendi Müşterim','',$1,$2,$3,'18:00',false) id`, [svc, mert, MON]);
+ok(!!own.rows[0].id, 'Çalışan kendi takvimine randevu yazar');
+ok(!!(await fails_('authenticated', EMRE, `select cancel_appointment($1)`, [own.rows[0].id])), 'Çalışan başkasının randevusunu silemez');
+await as('authenticated', MERT, `select cancel_appointment($1)`, [own.rows[0].id]);
+ok((await db.query(`select status from appointments where id=$1`, [own.rows[0].id])).rows[0].status === 'cancelled', 'Çalışan kendi randevusunu siler, saat boşa çıkar');
+ok(!!(await fails_('anon', null, `select cancel_appointment($1)`, [own.rows[0].id])), 'Ziyaretçi randevu silemez');
+const nw = await as('authenticated', ADMIN, `select save_appointment(null,'Telefon Müşterisi','',$1,$2,$3,'21:30',false) id`, [svc, mert, MON]);
+ok((await db.query(`select status from appointments where id=$1`, [nw.rows[0].id])).rows[0].status === 'approved', 'Yönetimin yazdığı randevu doğrudan onaylı girer (mesai dışı da olabilir)');
+ok(!!(await fails_('authenticated', ADMIN, `select save_appointment(null,'Ikinci','',$1,$2,$3,'22:00',false)`, [svc, mert, MON])), 'Takvimde çakışan randevu engellenir');
+await as('authenticated', ADMIN, `select save_appointment($4,'Telefon Müşterisi','0532 000 00 00',$1,$2,$3,'22:30',true)`, [svc, mert, MON, nw.rows[0].id]);
+const moved = (await db.query(`select at::text, phone from appointments where id=$1`, [nw.rows[0].id])).rows[0];
+ok(moved.at === '22:30:00' && moved.phone === '0532 000 00 00', 'Randevu saati ve bilgileri takvimden değiştirilir');
+
 // Ciro raporu
 ok(!!(await fails_('authenticated', MERT, `select * from revenue_report(now() - interval '1 day')`)), 'Çalışan salon cirosunu göremez');
 const rep = (await as('authenticated', ADMIN, `select * from revenue_report(now() - interval '1 day')`)).rows;

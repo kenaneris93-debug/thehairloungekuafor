@@ -51,7 +51,7 @@ create table if not exists public.admins (
 create table if not exists public.appointments (
   id uuid primary key default gen_random_uuid(),
   customer_name text not null check (length(customer_name) between 2 and 80),
-  phone text not null check (length(regexp_replace(phone, '\D', '', 'g')) between 10 and 13),
+  phone text not null check (phone = '' or length(regexp_replace(phone, '\D', '', 'g')) between 10 and 13),
   service_id uuid references public.services(id) on delete set null,
   service_name text not null,
   staff_id uuid not null references public.staff(id),
@@ -215,6 +215,54 @@ begin
   update appointments set status = 'approved' where id = p_id;
 end $$;
 
+-- Takvimden randevu ekleme veya düzenleme. p_id boşsa yeni, onaylı randevu açılır.
+-- Yönetim herkesin, çalışan yalnızca kendi randevusunu yazar. Mesai dışı saatlere izin verilir;
+-- aynı berberin onaylı randevusuyla çakışma engellenir.
+create or replace function public.save_appointment(
+  p_id uuid, p_name text, p_phone text, p_service uuid, p_staff uuid, p_day date, p_at time, p_consent boolean)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare sv services; m int; new_id uuid; adm boolean := is_admin(); me uuid := my_staff_id();
+begin
+  if not adm then
+    if me is null then raise exception 'Yetki yok'; end if;
+    if p_staff is distinct from me then raise exception 'Sadece kendi takviminize randevu yazabilirsiniz'; end if;
+    if p_id is not null and not exists (select 1 from appointments where id = p_id and staff_id = me) then
+      raise exception 'Bu randevu size ait değil'; end if;
+  end if;
+  select * into sv from services where id = p_service;
+  if not found then raise exception 'Hizmet bulunamadı'; end if;
+  if not exists (select 1 from staff where id = p_staff and active) then raise exception 'Berber bulunamadı'; end if;
+  if length(trim(coalesce(p_name, ''))) < 2 then raise exception 'Müşteri adı eksik'; end if;
+  m := extract(epoch from p_at)::int / 60;
+  if exists (select 1 from appointments x where x.staff_id = p_staff and x.day = p_day and x.status = 'approved'
+      and (p_id is null or x.id <> p_id)
+      and m < extract(epoch from x.at)::int / 60 + x.duration
+      and extract(epoch from x.at)::int / 60 < m + sv.duration) then
+    raise exception 'Bu berberin o saatte başka randevusu var';
+  end if;
+  if p_id is null then
+    insert into appointments(customer_name, phone, service_id, service_name, staff_id, day, at, duration, status, consent)
+      values (trim(p_name), trim(coalesce(p_phone, '')), sv.id, sv.name, p_staff, p_day, p_at, sv.duration, 'approved', coalesce(p_consent, false))
+      returning id into new_id;
+    return new_id;
+  end if;
+  update appointments set customer_name = trim(p_name), phone = trim(coalesce(p_phone, '')), service_id = sv.id,
+      service_name = sv.name, staff_id = p_staff, day = p_day, at = p_at, duration = sv.duration, consent = coalesce(p_consent, false)
+    where id = p_id and status in ('pending', 'approved');
+  if not found then raise exception 'Randevu bulunamadı'; end if;
+  return p_id;
+end $$;
+
+-- Randevuyu takvimden silme (iptal). Kayıt raporlar için saklanır, saat boşa çıkar.
+create or replace function public.cancel_appointment(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() and not exists (select 1 from appointments where id = p_id and staff_id = my_staff_id()) then
+    raise exception 'Yetki yok'; end if;
+  update appointments set status = 'cancelled' where id = p_id and status in ('pending', 'approved');
+  if not found then raise exception 'Randevu bulunamadı'; end if;
+end $$;
+
 -- Yönetim: adisyon kapatma. p_prices: [{"id":"<kalem id>","price":1000}, ...]
 create or replace function public.close_ticket(p_id uuid, p_pay text, p_prices jsonb) returns void
 language plpgsql security definer set search_path = public as $$
@@ -305,10 +353,12 @@ grant select (email, user_id) on public.staff to authenticated;
 -- Fonksiyon yetkileri
 revoke execute on function public.approve_appointment(uuid), public.close_ticket(uuid, text, jsonb),
   public.revenue_report(timestamptz, timestamptz),
-  public.open_ticket(text, text, boolean, jsonb, uuid), public.claim_staff() from public, anon;
+  public.open_ticket(text, text, boolean, jsonb, uuid), public.claim_staff(),
+  public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean), public.cancel_appointment(uuid) from public, anon;
 grant execute on function public.approve_appointment(uuid), public.close_ticket(uuid, text, jsonb),
   public.revenue_report(timestamptz, timestamptz),
-  public.open_ticket(text, text, boolean, jsonb, uuid), public.claim_staff() to authenticated;
+  public.open_ticket(text, text, boolean, jsonb, uuid), public.claim_staff(),
+  public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean), public.cancel_appointment(uuid) to authenticated;
 grant execute on function public.busy_slots(date, date), public.request_appointment(text, text, uuid, uuid, date, time, boolean)
   to anon, authenticated;
 

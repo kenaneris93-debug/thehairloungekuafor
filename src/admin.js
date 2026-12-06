@@ -1,8 +1,9 @@
 import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton } from './lib.js';
+import { calendar } from './calendar.js';
 
 const root = $('root');
 const D = { settings: null, services: [], staff: [], pending: [], approved: [], open: [], closed: [], report: [] };
-let tab = 'masa', period = 'ay', flash = null;
+let tab = 'masa', period = 'ay', flash = null, cal = null;
 
 const stName = id => (D.staff.find(s => s.id === id) || { name: '?' }).name;
 const msgFor = t => (D.settings.msg_tpl || '').replace('{ad}', first(t.customer_name)).replace('{link}', D.settings.review_link || '');
@@ -122,7 +123,7 @@ async function saveField(el) {
 
 function bind() {
   $('refresh').onclick = refresh;
-  $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; render(); if (tab === 'ayar') renderSettings(); });
+  $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; render(); if (tab === 'ayar') renderSettings(); if (tab === 'randevu') cal.render(); });
   $('period').addEventListener('click', async e => { const b = e.target.closest('[data-p]'); if (!b) return; period = b.dataset.p; await refresh(); });
   $('allOpen').addEventListener('input', e => {
     const el = e.target; if (!el.dataset.tid) return;
@@ -175,7 +176,7 @@ function bind() {
 }
 
 async function refresh() {
-  try { await load(); render(); }
+  try { await load(); render(); if (cal) await cal.reload(); }
   catch (e) { flash = { title: 'Veriler yüklenemedi', note: errText(e), err: true }; render(); }
 }
 
@@ -190,6 +191,11 @@ async function refresh() {
   }
   root.innerHTML = $('ui').innerHTML;
   bind();
+  cal = calendar($('calHost'), {
+    admin: true, myStaff: null, ctx: () => D,
+    notify: f => { flash = f; render(); scrollTo({ top: 0, behavior: 'smooth' }); },
+    changed: async () => { await load(); render(); },
+  });
   await refresh();
   setInterval(() => { if (!document.hidden && !root.contains(document.activeElement)) refresh(); }, 30000);
 })();

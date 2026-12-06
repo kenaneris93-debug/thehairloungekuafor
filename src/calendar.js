@@ -1,0 +1,172 @@
+// Günlük / haftalık randevu takvimi. Yönetim ve çalışan panelinde ortak kullanılır.
+import { sb, $, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, errText, must } from './lib.js';
+
+const PX = 1.3;           // dakika başına piksel
+const SNAP = 15;          // boş alana tıklayınca saat 15 dakikaya yuvarlanır
+
+export function calendar(host, opt) {
+  // opt: { admin: bool, myStaff: id|null, ctx: () => ({ settings, services, staff }), notify: flash => void, changed: () => Promise }
+  const st = { view: 'gun', cur: new Date(), who: opt.myStaff || 'all', appts: [], edit: null };
+  st.cur.setHours(0, 0, 0, 0);
+
+  host.innerHTML = `
+    <div class="calbar">
+      <div class="seg" id="cView" role="group" aria-label="Görünüm"><button class="chip" data-v="gun">Günlük</button><button class="chip" data-v="hafta">Haftalık</button></div>
+      <div class="calnav"><button class="x" id="cPrev" aria-label="Önceki">‹</button><button class="chip" id="cToday">Bugün</button><button class="x" id="cNext" aria-label="Sonraki">›</button></div>
+      <b id="cTitle"></b>
+      <select id="cWho" aria-label="Berber" ${opt.myStaff ? 'hidden' : ''}></select>
+      <button class="btn sm" id="cAdd">+ Randevu ekle</button>
+    </div>
+    <div id="cForm"></div>
+    <div class="scroll"><div class="cal" id="cGrid"></div></div>
+    <p class="note">Boş bir saate dokunarak randevu ekleyin; bir randevuya dokunarak düzenleyin veya silin. Kesikli çerçeveli olanlar onay bekleyen taleplerdir.</p>`;
+
+  const range = () => {
+    if (st.view === 'gun') return [new Date(st.cur)];
+    const m = new Date(st.cur); m.setDate(m.getDate() - wd(m));
+    return [...Array(7)].map((_, i) => { const d = new Date(m); d.setDate(m.getDate() + i); return d; });
+  };
+  const staffList = () => opt.ctx().staff.filter(s => s.active && (!opt.myStaff || s.id === opt.myStaff));
+  const name = id => (opt.ctx().staff.find(s => s.id === id) || { name: '?' }).name;
+
+  async function load() {
+    const days = range();
+    st.appts = await must(sb.from('appointments').select('*')
+      .gte('day', ds(days[0])).lte('day', ds(days[days.length - 1]))
+      .in('status', ['approved', 'pending']).order('at'));
+  }
+
+  function render() {
+    const { settings } = opt.ctx(), days = range(), staff = staffList();
+    host.querySelectorAll('#cView [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === st.view));
+    $('cWho').innerHTML = `<option value="all">Tüm berberler</option>` + staff.map(s => `<option value="${s.id}" ${st.who === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+    $('cTitle').textContent = st.view === 'gun' ? fmtD(ds(st.cur))
+      : `${days[0].toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })} – ${days[6].toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    if (!staff.length) { $('cGrid').innerHTML = '<p class="empty" style="padding:16px">Takvim için önce Ayarlar\'dan çalışan ekleyin.</p>'; return; }
+
+    const lanes = st.view === 'gun' || st.who === 'all' ? staff : staff.filter(s => s.id === st.who);
+    const cols = st.view === 'gun' ? staff.map(s => ({ day: days[0], lanes: [s], label: s.name })) :
+      days.map(d => ({ day: d, lanes, label: d.toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric' }) }));
+    // Görünür saat aralığı: açık günlerin en erken açılışı ile en geç kapanışı, dışarıda kalan randevular dahil
+    let a = 24 * 60, b = 0;
+    for (const d of days) { const h = settings.hours[wd(d)]; if (h && h.open) { a = Math.min(a, toM(h.s)); b = Math.max(b, toM(h.e)); } }
+    if (a >= b) { a = 9 * 60; b = 21 * 60; }
+    for (const x of st.appts) { a = Math.min(a, toM(x.at)); b = Math.max(b, toM(x.at) + x.duration); }
+    a = Math.floor(a / 60) * 60; b = Math.ceil(b / 60) * 60;
+    st.a = a;
+    const H = (b - a) * PX, today = ds(new Date());
+    const hours = []; for (let m = a; m <= b; m += 60) hours.push(m);
+
+    $('cGrid').style.setProperty('--n', cols.length);
+    $('cGrid').innerHTML =
+      `<div class="ch"></div>` + cols.map(c => `<div class="ch ${ds(c.day) === today ? 'now' : ''}">${esc(c.label)}</div>`).join('') +
+      `<div class="ct" style="height:${H}px">${hours.map(m => `<span style="top:${(m - a) * PX}px">${fromM(m)}</span>`).join('')}</div>` +
+      cols.map(c => {
+        const k = ds(c.day), h = settings.hours[wd(c.day)];
+        const off = !h || !h.open;
+        const evs = st.appts.filter(x => x.day === k && c.lanes.some(l => l.id === x.staff_id));
+        return `<div class="cc ${off ? 'off' : ''}" style="height:${H}px;background-size:100% ${30 * PX}px" data-day="${k}" data-lanes="${c.lanes.map(l => l.id).join(',')}">` +
+          evs.map(x => {
+            const li = c.lanes.findIndex(l => l.id === x.staff_id), n = c.lanes.length;
+            const top = (toM(x.at) - a) * PX, ht = Math.max(x.duration * PX - 2, 18);
+            return `<button class="ev ${x.status}" data-ev="${x.id}" style="top:${top}px;height:${ht}px;left:calc(${li / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
+              <b>${esc(hm(x.at))}</b> ${esc(x.customer_name)}<small>${esc(x.service_name)}${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''}${x.status === 'pending' ? ' · onay bekliyor' : ''}</small></button>`;
+          }).join('') + '</div>';
+      }).join('');
+  }
+
+  function openForm(x) {
+    const { services } = opt.ctx(), staff = staffList();
+    st.edit = x;
+    const v = x || {};
+    $('cForm').innerHTML = `<form class="box" id="apF" style="margin-bottom:16px">
+      <h3>${x ? 'Randevuyu düzenle' : 'Yeni randevu'}</h3>
+      <div class="frm">
+        <div><label for="aN">Müşteri adı</label><input id="aN" required value="${esc(v.customer_name || '')}" autocomplete="off"></div>
+        <div><label for="aP">Telefon</label><input id="aP" inputmode="tel" placeholder="05xx xxx xx xx" value="${esc(v.phone || '')}"></div>
+        <div><label for="aS">Hizmet</label><select id="aS">${services.map(s => `<option value="${s.id}" ${s.id === v.service_id ? 'selected' : ''}>${esc(s.name)} · ${s.duration} dk</option>`).join('')}</select></div>
+        <div><label for="aB">Berber</label><select id="aB" ${opt.myStaff ? 'disabled' : ''}>${staff.map(s => `<option value="${s.id}" ${s.id === v.staff_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+        <div><label for="aD">Gün</label><input id="aD" type="date" required value="${esc(v.day || ds(st.cur))}"></div>
+        <div><label for="aT">Saat</label><input id="aT" type="time" step="300" required value="${esc(hm(v.at) || '10:00')}"></div>
+      </div>
+      <label class="chk" for="aC" style="margin-top:12px"><input type="checkbox" id="aC" ${v.consent ? 'checked' : ''}><span>Müşteri memnuniyet ve yorum mesajı almayı kabul etti.</span></label>
+      <div class="btns" style="margin-top:14px">
+        <button class="btn" type="submit">Kaydet</button>
+        <button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Vazgeç</button>
+        ${x && x.status === 'pending' && opt.admin ? '<button class="btn" type="button" id="aOk">Onayla</button>' : ''}
+        ${x ? '<button class="btn" type="button" id="aDel" style="background:#c8202f;color:#fff">Randevuyu sil</button>' : ''}
+      </div>
+      <p class="err" id="aErr"></p>
+    </form>`;
+    $('cForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    $('aN').focus();
+  }
+
+  const msgOk = x => `Merhaba ${first(x.customer_name)}, ${fmtD(x.day)} saat ${hm(x.at)} için ${x.service_name} randevunuz oluşturuldu (berber: ${name(x.staff_id)}). The Hair Lounge, ${opt.ctx().settings.addr}`;
+  const msgCancel = x => `Merhaba ${first(x.customer_name)}, ${fmtD(x.day)} saat ${hm(x.at)} randevunuz iptal edilmiştir. Yeni bir saat için bize yazabilirsiniz. The Hair Lounge`;
+  const tell = (title, x, text) => opt.notify(x.phone ? { title, text, phone: x.phone } : { title, note: 'Telefon numarası olmadığı için mesaj hazırlanmadı.' });
+
+  async function reload() {
+    try { await load(); } catch (e) { opt.notify({ title: 'Takvim yüklenemedi', note: errText(e), err: true }); }
+    render();
+  }
+
+  host.addEventListener('click', async e => {
+    const t = e.target;
+    const v = t.closest('[data-v]');
+    if (v) { st.view = v.dataset.v; return reload(); }
+    if (t.closest('#cPrev') || t.closest('#cNext')) {
+      st.cur.setDate(st.cur.getDate() + (t.closest('#cNext') ? 1 : -1) * (st.view === 'gun' ? 1 : 7)); return reload();
+    }
+    if (t.closest('#cToday')) { st.cur = new Date(); st.cur.setHours(0, 0, 0, 0); return reload(); }
+    if (t.closest('#cAdd')) return openForm(null);
+    if (t.closest('#aX')) { $('cForm').innerHTML = ''; st.edit = null; return; }
+    const ev = t.closest('[data-ev]');
+    if (ev) return openForm(st.appts.find(x => x.id === ev.dataset.ev));
+    const col = t.closest('.cc');
+    if (col) {
+      const r = col.getBoundingClientRect(), y = e.clientY - r.top;
+      const lanes = col.dataset.lanes.split(','), li = Math.min(lanes.length - 1, Math.floor((e.clientX - r.left) / r.width * lanes.length));
+      const m = st.a + Math.floor(y / PX / SNAP) * SNAP;
+      openForm(null);
+      $('aD').value = col.dataset.day; $('aT').value = fromM(m); $('aB').value = lanes[li];
+      return;
+    }
+    const x = st.edit;
+    if (t.closest('#aDel') && x) {
+      if (!window.confirm(`${x.customer_name} randevusu silinsin mi? Saat boşa çıkar.`)) return;
+      try { await must(sb.rpc('cancel_appointment', { p_id: x.id })); tell(`${x.customer_name} randevusu silindi.`, x, msgCancel(x)); $('cForm').innerHTML = ''; await opt.changed(); }
+      catch (err) { $('aErr').textContent = errText(err); }
+      return reload();
+    }
+    if (t.closest('#aOk') && x) {
+      try { await must(sb.rpc('approve_appointment', { p_id: x.id })); tell(`${x.customer_name} randevusu onaylandı.`, x, msgOk(x)); $('cForm').innerHTML = ''; await opt.changed(); }
+      catch (err) { $('aErr').textContent = errText(err); }
+      return reload();
+    }
+  });
+
+  host.addEventListener('change', e => { if (e.target.id === 'cWho') { st.who = e.target.value; render(); } });
+
+  host.addEventListener('submit', async e => {
+    e.preventDefault();
+    const x = st.edit;
+    const p = {
+      p_id: x ? x.id : null, p_name: $('aN').value.trim(), p_phone: $('aP').value.trim(), p_service: $('aS').value,
+      p_staff: opt.myStaff || $('aB').value, p_day: $('aD').value, p_at: $('aT').value, p_consent: $('aC').checked,
+    };
+    if (p.p_phone && p.p_phone.replace(/\D/g, '').length < 10) { $('aErr').textContent = 'Telefon numarası eksik görünüyor (boş da bırakabilirsiniz).'; return; }
+    try {
+      await must(sb.rpc('save_appointment', p));
+      const sv = opt.ctx().services.find(s => s.id === p.p_service);
+      const saved = { customer_name: p.p_name, phone: p.p_phone, day: p.p_day, at: p.p_at, service_name: sv?.name || '', staff_id: p.p_staff };
+      tell(x ? `${p.p_name} randevusu güncellendi.` : `${p.p_name} randevusu takvime eklendi.`, saved, msgOk(saved));
+      $('cForm').innerHTML = ''; st.edit = null;
+      st.cur = pd(p.p_day);
+      await opt.changed();
+    } catch (err) { $('aErr').textContent = errText(err); return; }
+    reload();
+  });
+
+  return { reload, render };
+}

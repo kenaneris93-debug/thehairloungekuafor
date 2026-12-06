@@ -1,18 +1,21 @@
-import { sb, configured, $, tl, esc, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton } from './lib.js';
+import { sb, configured, $, tl, esc, wa, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton } from './lib.js';
+import { calendar } from './calendar.js';
 
 const root = $('root');
-let me = null, services = [], tickets = [], appts = [], picked = [], fromAppt = null;
+let me = null, services = [], tickets = [], appts = [], picked = [], fromAppt = null, settings = null, staffAll = [], cal = null;
 
 async function load() {
   const monthStart = since('ay').toISOString();
-  const [sv, tk, ap] = await Promise.all([
+  const [sv, tk, ap, se, sa] = await Promise.all([
     must(sb.from('services').select('id,name,price,price_max,duration').eq('active', true).order('sort')),
     must(sb.from('tickets').select('id,customer_name,status,opened_at,closed_at,ticket_items(service_name,price)')
       .eq('staff_id', me.id).or(`status.eq.open,closed_at.gte."${monthStart}"`).order('opened_at', { ascending: false })),
     must(sb.from('appointments').select('id,customer_name,phone,service_id,service_name,day,at,duration,consent')
       .eq('staff_id', me.id).eq('status', 'approved').gte('day', ds(new Date())).order('day').order('at').limit(20)),
+    must(sb.from('settings').select('hours,addr').eq('id', 1).single()),
+    must(sb.from('staff').select('id,name,active').order('sort')),
   ]);
-  services = sv; tickets = tk; appts = ap;
+  services = sv; tickets = tk; appts = ap; settings = se; staffAll = sa;
 }
 
 function renderPicked() {
@@ -85,7 +88,7 @@ function bind() {
 }
 
 async function refresh() {
-  try { await load(); render(); } catch (e) { $('formMsg').textContent = 'Yenilenemedi: ' + errText(e); }
+  try { await load(); render(); if (cal) await cal.reload(); } catch (e) { $('formMsg').textContent = 'Yenilenemedi: ' + errText(e); }
 }
 
 (async () => {
@@ -100,6 +103,17 @@ async function refresh() {
   me = await must(sb.from('staff').select('id,name').eq('id', sid).single());
   root.innerHTML = $('ui').innerHTML;
   bind();
+  await load();
+  cal = calendar($('calHost'), {
+    admin: false, myStaff: me.id, ctx: () => ({ settings, services, staff: staffAll }),
+    notify: f => {
+      $('formMsg').textContent = '';
+      const box = document.createElement('div');
+      box.innerHTML = f.text ? `<div class="alert"><b>${esc(f.title)}</b><p>${esc(f.text)}</p><a class="btn wa sm" href="${esc(wa(f.phone, f.text))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a></div>` : `<div class="alert" style="background:var(--card);border-color:var(--line)"><b>${esc(f.title)}</b>${f.note ? `<p>${esc(f.note)}</p>` : ''}</div>`;
+      $('flashS')?.remove(); box.id = 'flashS'; $('calHost').before(box);
+    },
+    changed: async () => { await load(); render(); },
+  });
   await refresh();
   setInterval(() => { if (!document.hidden && !root.contains(document.activeElement)) refresh(); }, 60000);
 })();
