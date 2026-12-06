@@ -48,7 +48,7 @@ Canlıda 6 Aralık itibarıyla sistem kullanılmış durumda: 1 randevu onaylanm
    - Her berberin e-postasını Ayarlar'daki berber satırına yaz.
    - Supabase'de o e-postayla kullanıcı açılması gerekiyor. Bunu bir sonraki oturumda Claude yapar, e-postaları vermen yeterli.
    - Berber /calisan adresinden giriş yapınca hesabı kendiliğinden bağlanır.
-3. **Instagram adresi:** Ayarlar'da boş.
+3. **Instagram:** @by.kenaneris eklendi (6 Aralık).
 4. **Ticari unvan:** "Kenan Eriş Bay Kuaför" olarak KVKK metnine eklendi (6 Aralık). Vergi levhasındaki yazımla birebir aynı olduğu kontrol edilmeli.
 5. **Yorum linki:** Şu an Google Haritalar'daki yorum listesi linki var. İşletme profilindeki "Yorum iste" düğmesinden alınan `https://g.page/r/.../review` linki daha iyi, çünkü doğrudan yıldız verme ekranını açar. Ayarlar'a yapıştırman yeterli.
 6. **WhatsApp Business:** 0534'ü WhatsApp Business'a geçirmen önerildi. Ücretsiz; profilde salon adı, logo ve saatler görünür.
