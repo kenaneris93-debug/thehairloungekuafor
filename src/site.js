@@ -116,3 +116,17 @@ window.addEventListener('hashchange', kv);
 })();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+// Netlify rozeti varsa alttaki Ara/WhatsApp çubuğunu rozetin üstüne kaldır (rozet nerede olursa olsun)
+const nlb = () => {
+  const f = document.getElementById('nl-badge-frame'), dock = document.querySelector('.dock');
+  if (!dock) return;
+  let pad = '';
+  if (f && f.offsetWidth > 0 && f.offsetHeight > 0) {
+    const r = f.getBoundingClientRect(), fromBottom = innerHeight - r.top;
+    if (r.bottom > innerHeight - 120 && fromBottom < 200) pad = Math.ceil(fromBottom + 10) + 'px';
+  }
+  dock.style.paddingBottom = pad;
+};
+new MutationObserver(nlb).observe(document.body, { childList: true });
+addEventListener('resize', nlb); setInterval(nlb, 2000); nlb();
