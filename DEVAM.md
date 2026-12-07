@@ -48,6 +48,7 @@ Canlıda 6 Aralık itibarıyla sistem kullanılmış durumda: 1 randevu onaylanm
    - Her berberin e-postasını Ayarlar'daki berber satırına yaz.
    - Supabase'de o e-postayla kullanıcı açılması gerekiyor. Bunu bir sonraki oturumda Claude yapar, e-postaları vermen yeterli.
    - Berber /calisan adresinden giriş yapınca hesabı kendiliğinden bağlanır.
+   - 7 Aralık: Kenan ERİŞ berber kaydı yönetici hesabına (kenaneris93) bağlandı; tek hesapla iki panele girilir. kenaneris03 hesabı silindi.
 3. **Instagram:** @by.kenaneris eklendi (6 Aralık).
 4. **Ticari unvan:** "Kenan Eriş Bay Kuaför" olarak KVKK metnine eklendi (6 Aralık). Vergi levhasındaki yazımla birebir aynı olduğu kontrol edilmeli.
 5. **Yorum linki:** Şu an Google Haritalar'daki yorum listesi linki var. İşletme profilindeki "Yorum iste" düğmesinden alınan `https://g.page/r/.../review` linki daha iyi, çünkü doğrudan yıldız verme ekranını açar. Ayarlar'a yapıştırman yeterli.
