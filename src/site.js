@@ -114,3 +114,5 @@ window.addEventListener('hashchange', kv);
   try { await load(); renderInfo(); renderBook(); kv(); }
   catch (e) { $('bookF').innerHTML = `<p class="warn">Bilgiler yüklenemedi: ${esc(errText(e))}. Sayfayı yenileyin ya da WhatsApp'tan yazın.</p>`; }
 })();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

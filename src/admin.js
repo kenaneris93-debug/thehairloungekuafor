@@ -317,3 +317,5 @@ async function refresh() {
   await refresh();
   setInterval(() => { if (!document.hidden && !root.contains(document.activeElement)) refresh(); }, 30000);
 })();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
