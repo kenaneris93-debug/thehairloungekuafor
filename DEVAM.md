@@ -56,6 +56,10 @@ Canlıda 6 Aralık itibarıyla sistem kullanılmış durumda: 1 randevu onaylanm
 7. **Alan adı:** 7 Aralık'ta Netlify'dan **thehairloungekuafor.hair** alındı (.com değil). Yıllık yenileme 18,99 $, otomatik yenileme açık, bitiş 7 Aralık 2027. .com hâlâ boştaysa yönlendirme için ayrıca alınması önerildi.
 8. **Erişim anahtarları (token):** Netlify ve Supabase token'ları kurulum ve güncellemeler için Claude'un ortamında kayıtlı. **Bütün işler bitene kadar silme**, yoksa Claude güncelleme yükleyemez. İş bitince ikisini de sil: Netlify > User settings > Applications ve Supabase > Account > Access Tokens.
 
+## Önemli: Netlify ziyaretçi koruması
+
+7 Aralık'ta fark edildi: Netlify sitede "Netlify team login" koruması (sso_login, tüm deploy'lar) açıktı. Bu yüzden Netlify hesabı olmayan ziyaretçiler Netlify giriş sayfasına yönleniyordu ve Google siteyi tarayamıyordu. Site ayarından kapatıldı (`sso_login=false`). Hesap düzeyinde yeni siteler için bu ayar varsayılan olarak açık (`site_sso_login`), bu yüzden yeni site açılırsa kontrol edilmeli.
+
 ## Alan adı (7 Aralık'ta bağlandı)
 
 - Netlify sitesine `thehairloungekuafor.hair` birincil, `www.thehairloungekuafor.hair` ek alan adı olarak eklendi; ikisi için NETLIFY DNS kaydı var.
