@@ -2,7 +2,7 @@
   "name": "THL Çalışan",
   "short_name": "THL Çalışan",
   "start_url": "/calisan/",
-  "scope": "/calisan/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#0d0d0d",
   "theme_color": "#0d0d0d",

@@ -1,4 +1,4 @@
-import { sb, configured, $, tl, esc, wa, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton } from './lib.js';
+import { sb, configured, $, tl, esc, wa, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount } from './lib.js';
 import { calendar } from './calendar.js';
 
 const root = $('root');
@@ -94,10 +94,11 @@ async function refresh() {
 (async () => {
   if (!configured) return notConfigured(root);
   await requireLogin(root, 'Çalışan girişi');
-  $('out').hidden = false; $('out').onclick = logout; passwordButton($('out').parentElement);
+  $('out').hidden = false; $('out').onclick = logout; passwordButton($('out').parentElement); panelSwitch($('out').parentElement);
   const { data: sid, error } = await sb.rpc('claim_staff');
   if (error || !sid) {
-    root.innerHTML = '<div class="box login"><h3>Hesabınız bir çalışana bağlı değil</h3><p>Yönetimin, Ayarlar > Çalışanlar bölümünde sizin e-posta adresinizi girmesi gerekiyor. Sonra tekrar giriş yapın.</p></div>';
+    const { data: { user } } = await sb.auth.getUser();
+    wrongAccount(root, 'Hesabınız bir çalışana bağlı değil', `${user?.email || 'Bu'} hesabı çalışan listesinde yok. Yönetim, Ayarlar > Çalışanlar bölümünde bu e-postayı girmeli; ya da çalışan hesabınızla girin.`);
     return;
   }
   me = await must(sb.from('staff').select('id,name').eq('id', sid).single());

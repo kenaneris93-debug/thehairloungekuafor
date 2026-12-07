@@ -61,6 +61,7 @@ export async function requireLogin(root, title) {
       <label for="lp">Şifre</label><input id="lp" type="password" autocomplete="current-password" required>
       <button class="btn" type="submit">Giriş yap</button>
       <p class="err" id="lerr"></p>
+      ${otherPanel().html}
     </form>`;
     $('lf').addEventListener('submit', async e => {
       e.preventDefault();
@@ -70,6 +71,25 @@ export async function requireLogin(root, title) {
       resolve(data.session);
     });
   });
+}
+
+// Yönetim <-> çalışan paneli arasında geçiş bağlantısı
+export function otherPanel() {
+  const inAdmin = location.pathname.startsWith('/yonetim');
+  const href = inAdmin ? '/calisan/' : '/yonetim/', label = inAdmin ? 'Çalışan girişi' : 'Yönetim girişi';
+  return { href, label, html: `<a class="swl" href="${href}">${label} →</a>` };
+}
+export function panelSwitch(host) {
+  const o = otherPanel(), a = document.createElement('a');
+  a.className = 'btn sm'; a.href = o.href; a.textContent = o.label.replace(' girişi', '');
+  a.style.cssText = 'background:transparent;color:#fff;border:1px solid #fff';
+  host.prepend(a);
+}
+// Yetkisiz hesap ekranı: çıkış yapıp doğru hesapla girme ve diğer panele geçme
+export function wrongAccount(root, title, text) {
+  root.innerHTML = `<div class="box login"><h3>${esc(title)}</h3><p>${esc(text)}</p>
+    <button class="btn" id="relog" style="width:100%;justify-content:center">Çıkış yap, başka hesapla gir</button>${otherPanel().html}</div>`;
+  $('relog').onclick = logout;
 }
 
 export async function logout() { await sb.auth.signOut(); location.reload(); }

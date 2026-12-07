@@ -164,3 +164,4 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ev.paid{background:#e7f4ea;color:#14532d;border-color:#1d7a3c}
 .linkdel{display:block;margin:10px auto 0;background:none;border:0;color:#c8202f;font:14px Jost,sans-serif;text-decoration:underline;cursor:pointer;min-height:36px}
 tr.pick{cursor:pointer}tr.pick:hover{background:var(--line)}
+.swl{display:block;text-align:center;margin-top:14px;color:var(--ink);font-weight:500;min-height:40px;line-height:40px}
