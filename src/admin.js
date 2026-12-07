@@ -141,6 +141,7 @@ function renderSettings() {
     ${inp('map_url', 'Google Haritalar linki')}
     ${inp('review_link', 'Google yorum linki')}
     ${inp('msg_tpl', 'Memnuniyet mesajı ({ad} ve {link} otomatik dolar)')}
+    ${inp('ga_id', 'Google Analytics ölçüm kimliği (G-XXXXXXX; boşsa ölçüm kapalı)', 'autocapitalize="characters" placeholder="G-…"')}
     <h3 style="margin-top:22px">Salon çalışma saatleri</h3>
     ${(sl.hours || []).map((h, i) => `<div class="set h"><span>${DAYS[i]}</span><label class="chk" style="margin:0"><input type="checkbox" data-h="${i}:open" ${h.open ? 'checked' : ''} aria-label="${DAYS[i]} açık">Açık</label><input type="time" data-h="${i}:s" value="${esc(h.s)}" aria-label="${DAYS[i]} açılış"><input type="time" data-h="${i}:e" value="${esc(h.e)}" aria-label="${DAYS[i]} kapanış"></div>`).join('')}
   </div>
@@ -165,7 +166,11 @@ const say = (t, err) => { $('saveMsg').textContent = t; $('saveMsg').className =
 async function saveField(el) {
   const d = el.dataset, v = el.type === 'checkbox' ? el.checked : el.value;
   try {
-    if (d.k) { D.settings[d.k] = v; await must(sb.from('settings').update({ [d.k]: v }).eq('id', 1)); }
+    if (d.k === 'ga_id') {
+      const g = v.trim().toUpperCase();
+      if (g && !/^G-[A-Z0-9]{4,15}$/.test(g)) { say('Ölçüm kimliği G- ile başlamalı (örn. G-AB12CD34EF).', true); return; }
+      el.value = g; D.settings.ga_id = g; await must(sb.from('settings').update({ ga_id: g }).eq('id', 1));
+    } else if (d.k) { D.settings[d.k] = v; await must(sb.from('settings').update({ [d.k]: v }).eq('id', 1)); }
     else if (d.h) {
       const [i, f] = d.h.split(':'); D.settings.hours[i][f] = v;
       await must(sb.from('settings').update({ hours: D.settings.hours }).eq('id', 1));

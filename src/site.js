@@ -54,6 +54,7 @@ function renderInfo() {
   $('pn1').textContent = sl.pn1 || ''; $('pn2').textContent = sl.pn2 || '';
   $('mapBtn').href = sl.map_url || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('The Hair Lounge ' + sl.addr);
   const ig = (sl.ig || '').replace('@', '');
+  cookieBar(sl.ga_id);
   $('igBtn').hidden = !ig; $('igBtn').href = 'https://instagram.com/' + encodeURIComponent(ig); $('igBtn').textContent = 'Instagram: @' + ig;
 }
 
@@ -101,6 +102,7 @@ $('bookF').addEventListener('submit', async e => {
     try { await loadBusy(); renderBook(); } catch { /* yoksay */ }
     return;
   }
+  track('generate_lead', { yontem: 'online_randevu' });
   msg.innerHTML = `<span class="ok">Talebiniz alındı: ${esc(fmtD(bk.date))} ${esc(bk.time)}.</span> Salon onayladığında WhatsApp'tan bilgi verilecek.`;
   bk.time = null; $('bName').value = ''; $('bPhone').value = ''; $('bOk').checked = false;
   renderBook();
@@ -130,3 +132,36 @@ const nlb = () => {
 };
 new MutationObserver(nlb).observe(document.body, { childList: true });
 addEventListener('resize', nlb); setInterval(nlb, 2000); nlb();
+
+// ---------- Google Analytics (yalnızca çerez onayından sonra) ----------
+const CK = 'thl_cerez';
+let gaReady = false;
+export function track(name, params = {}) { if (gaReady && window.gtag) window.gtag('event', name, params); }
+function loadGA(id) {
+  if (gaReady || !id) return;
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = function () { window.dataLayer.push(arguments); };
+  window.gtag('js', new Date());
+  window.gtag('config', id, { anonymize_ip: true });
+  const sc = document.createElement('script'); sc.async = true; sc.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(id);
+  document.head.appendChild(sc); gaReady = true;
+}
+function cookieBar(id) {
+  if (!id) return;
+  const c = localStorage.getItem(CK);
+  if (c === 'evet') return loadGA(id);
+  if (c === 'hayir') return;
+  if ($('ckBar')) return;
+  const d = document.createElement('div'); d.id = 'ckBar'; d.className = 'ckbar'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Çerez tercihi');
+  d.innerHTML = `<p>Sitemizi kaç kişinin, hangi reklam veya bağlantıdan ziyaret ettiğini ölçmek için Google Analytics çerezlerini kullanmak istiyoruz. Ayrıntılar <a href="#kvkk">KVKK metninde</a>.</p><div><button class="btn sm ghost" data-ck="hayir">Reddet</button><button class="btn sm" data-ck="evet">Kabul et</button></div>`;
+  document.body.appendChild(d);
+  d.addEventListener('click', e => { const b = e.target.closest('[data-ck]'); if (!b) return; localStorage.setItem(CK, b.dataset.ck); d.remove(); if (b.dataset.ck === 'evet') loadGA(id); });
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest('a,button'); if (!a) return;
+  if (a.id === 'ckReset') { e.preventDefault(); localStorage.removeItem(CK); cookieBar(S.settings?.ga_id); return; }
+  if (a.classList.contains('telL') || a.id === 'tel2L') track('telefon_arama', { konum: a.closest('.dock') ? 'alt_cubuk' : 'sayfa' });
+  else if (a.classList.contains('waL')) track('whatsapp_tiklama', { konum: a.closest('.dock') ? 'alt_cubuk' : 'sayfa' });
+  else if (a.id === 'mapBtn') track('yol_tarifi');
+  else if (a.id === 'igBtn') track('instagram_tiklama');
+}, true);

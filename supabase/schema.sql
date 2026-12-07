@@ -19,6 +19,10 @@ create table if not exists public.settings (
   -- 7 eleman, Pazartesi..Pazar: {"open":true,"s":"09:00","e":"21:00"}
   hours jsonb not null default '[]'
 );
+-- Google Analytics 4 ölçüm kimliği (G-XXXXXXX). Boşsa ölçüm yapılmaz.
+alter table public.settings add column if not exists ga_id text not null default '';
+alter table public.settings drop constraint if exists settings_ga_id_check;
+alter table public.settings add constraint settings_ga_id_check check (ga_id = '' or ga_id ~ '^G-[A-Z0-9]{4,15}$');
 
 create table if not exists public.services (
   id uuid primary key default gen_random_uuid(),
