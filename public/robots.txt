@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /yonetim/
+Disallow: /calisan/
+
+Sitemap: https://thehairloungekuafor.hair/sitemap.xml
