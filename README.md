@@ -38,7 +38,7 @@ Bütün yetki kuralları veritabanında (`supabase/schema.sql`) tanımlıdır; t
 
 ### 3. Alan adı
 
-Netlify > **Domain management > Add a domain** > `thehairloungekuafor.com`. Netlify'ın gösterdiği DNS kayıtlarını alan adını aldığınız firmanın panelinde girin. SSL sertifikası otomatik gelir.
+Alan adı: `thehairloungekuafor.hair` (Netlify üzerinden alındı, DNS Netlify'da). Site ayarlarında birincil alan adı olarak tanımlı; `www` alt alan adı da bağlı. SSL sertifikası Netlify tarafından otomatik verilir.
 
 ### 4. Çalışan hesapları
 

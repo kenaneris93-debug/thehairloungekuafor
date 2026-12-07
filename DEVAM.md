@@ -6,14 +6,14 @@ Son güncelleme: 6 Aralık 2026. Bir sonraki oturumda buradan devam edilir.
 
 | Ne | Nerede |
 |---|---|
-| Müşteri sitesi | https://thehairloungekuafor.netlify.app |
-| Yönetim paneli | https://thehairloungekuafor.netlify.app/yonetim/ |
-| Çalışan paneli | https://thehairloungekuafor.netlify.app/calisan/ |
+| Müşteri sitesi | https://thehairloungekuafor.hair (eski adres thehairloungekuafor.netlify.app de çalışır) |
+| Yönetim paneli | https://thehairloungekuafor.hair/yonetim/ |
+| Çalışan paneli | https://thehairloungekuafor.hair/calisan/ |
 | Kod | GitHub: kenaneris93-debug/thehairloungekuafor (main dalı) |
 | Barındırma | Netlify, site kimliği `f2c7fc63-8ee2-4dbb-99d9-29c92c476062` (GitHub'a bağlı değil; zip ile yükleniyor) |
 | Veritabanı ve giriş | Supabase, proje `kvvzmktpxltkkzdxviwb` |
 
-Supabase'de yönetici e-postası tanımlı, giriş site_url'i netlify.app adresi. İzinli yönlendirme adreslerine `https://thehairloungekuafor.com/**` şimdiden eklendi.
+Supabase'de yönetici e-postası tanımlı. Giriş site_url'i `https://thehairloungekuafor.hair`; izinli adresler .hair, www.hair ve netlify.app.
 
 Canlıda 6 Aralık itibarıyla sistem kullanılmış durumda: 1 randevu onaylanmış ve Nakit ile kapatılmış.
 
@@ -52,18 +52,16 @@ Canlıda 6 Aralık itibarıyla sistem kullanılmış durumda: 1 randevu onaylanm
 4. **Ticari unvan:** "Kenan Eriş Bay Kuaför" olarak KVKK metnine eklendi (6 Aralık). Vergi levhasındaki yazımla birebir aynı olduğu kontrol edilmeli.
 5. **Yorum linki:** Şu an Google Haritalar'daki yorum listesi linki var. İşletme profilindeki "Yorum iste" düğmesinden alınan `https://g.page/r/.../review` linki daha iyi, çünkü doğrudan yıldız verme ekranını açar. Ayarlar'a yapıştırman yeterli.
 6. **WhatsApp Business:** 0534'ü WhatsApp Business'a geçirmen önerildi. Ücretsiz; profilde salon adı, logo ve saatler görünür.
-7. **Alan adı:** thehairloungekuafor.com henüz alınmadı. Netlify'dan ya da TL fatura gerekiyorsa İsimtescil'den alınabilir.
+7. **Alan adı:** 7 Aralık'ta Netlify'dan **thehairloungekuafor.hair** alındı (.com değil). Yıllık yenileme 18,99 $, otomatik yenileme açık, bitiş 7 Aralık 2027. .com hâlâ boştaysa yönlendirme için ayrıca alınması önerildi.
 8. **Erişim anahtarları (token):** Netlify ve Supabase token'ları kurulum ve güncellemeler için Claude'un ortamında kayıtlı. **Bütün işler bitene kadar silme**, yoksa Claude güncelleme yükleyemez. İş bitince ikisini de sil: Netlify > User settings > Applications ve Supabase > Account > Access Tokens.
 
-## Alan adı alınınca yapılacaklar (Claude yapar)
+## Alan adı (7 Aralık'ta bağlandı)
 
-1. Netlify sitesine `thehairloungekuafor.com` ve `www.thehairloungekuafor.com` eklenir.
-2. DNS bağlantısı:
-   - Alan adı Netlify'dan alındıysa DNS kendiliğinden ayarlanır.
-   - Başka firmadan alındıysa o firmanın panelinde Netlify'ın verdiği nameserver'lar girilir, ya da A/CNAME kayıtları eklenir. Bu adımı kullanıcı yapar, Claude kayıtları söyler.
-3. SSL sertifikası (https) Netlify'da otomatik gelir. Birincil adres .com yapılır, netlify.app adresi .com'a yönlenir.
-4. Supabase Auth ayarlarında site_url `https://thehairloungekuafor.com` yapılır. İzinli adreslerde .com zaten var.
-5. Sitedeki bağlantılar ve PWA manifestleri kontrol edilir, telefonlara yeniden "Ana ekrana ekle" yapılır.
+- Netlify sitesine `thehairloungekuafor.hair` birincil, `www.thehairloungekuafor.hair` ek alan adı olarak eklendi; ikisi için NETLIFY DNS kaydı var.
+- SSL (https) sertifikası Netlify'da isteniyor. DNS yayılınca otomatik gelir. Gelmediyse Netlify > Domain management > HTTPS > "Verify DNS configuration" / "Provision certificate".
+- Supabase Auth site_url .hair yapıldı.
+- Sitenin alt bilgisindeki adres .hair olarak güncellendi.
+- **.com alınırsa:** Netlify'a alias olarak eklenir, otomatik olarak .hair'e yönlenir.
 
 ## Önerilen sonraki geliştirmeler (sırayla)
 
