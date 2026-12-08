@@ -1,4 +1,4 @@
-import { sb, configured, $, tl, esc, wa, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount } from './lib.js';
+import { sb, configured, $, tl, esc, wa, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake } from './lib.js';
 import { calendar } from './calendar.js';
 
 const root = $('root');
@@ -8,14 +8,15 @@ async function load() {
   const monthStart = since('ay').toISOString();
   const [sv, tk, ap, se, sa] = await Promise.all([
     must(sb.from('services').select('id,name,price,price_max,duration').eq('active', true).order('sort')),
-    must(sb.from('tickets').select('id,customer_name,status,opened_at,closed_at,ticket_items(service_name,price)')
+    must(sb.from('tickets').select('id,appointment_id,customer_name,status,opened_at,closed_at,ticket_items(service_name,price)')
       .eq('staff_id', me.id).or(`status.eq.open,closed_at.gte."${monthStart}"`).order('opened_at', { ascending: false })),
     must(sb.from('appointments').select('id,customer_name,phone,service_id,service_name,day,at,duration,consent')
       .eq('staff_id', me.id).eq('status', 'approved').gte('day', ds(new Date())).order('day').order('at').limit(20)),
     must(sb.from('settings').select('hours,addr').eq('id', 1).single()),
     must(sb.from('staff').select('id,name,active').order('sort')),
   ]);
-  services = sv; tickets = tk; appts = ap; settings = se; staffAll = sa;
+  const used = new Set(tk.map(t => t.appointment_id).filter(Boolean));
+  services = sv; tickets = tk; appts = ap.filter(a => !used.has(a.id)); settings = se; staffAll = sa;
 }
 
 function renderPicked() {
@@ -69,7 +70,8 @@ function bind() {
     if (busy) return;
     const n = $('cName').value.trim(), p = $('cPhone').value.trim();
     if (!picked.length) { $('formMsg').textContent = 'En az bir hizmet seçin.'; return; }
-    if (p.replace(/\D/g, '').length < 10) { $('formMsg').textContent = 'Telefon numarası eksik görünüyor.'; return; }
+    if (p && p.replace(/\D/g, '').length < 10) { $('formMsg').textContent = 'Telefon numarası eksik görünüyor (boş da bırakabilirsiniz).'; return; }
+    if ($('cMk').checked && !p) { $('formMsg').textContent = 'Mesaj izni için telefon gerekli.'; return; }
     for (const x of picked) {
       const s = services.find(v => v.id === x.id);
       if (s.price_max && (x.p < s.price || x.p > s.price_max)) { $('formMsg').textContent = `${s.name} fiyatı ${pr(s)} aralığında olmalı.`; return; }
@@ -88,6 +90,7 @@ function bind() {
 }
 
 async function refresh() {
+  await wake();
   try { await load(); render(); if (cal) await cal.reload(); } catch (e) { $('formMsg').textContent = 'Yenilenemedi: ' + errText(e); }
 }
 
@@ -117,6 +120,8 @@ async function refresh() {
   });
   await refresh();
   setInterval(() => { if (!document.hidden && !root.contains(document.activeElement)) refresh(); }, 60000);
+  // Uygulamaya geri dönülünce hemen güncelle (telefonda arka plandan dönüş)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !root.contains(document.activeElement)) refresh(); });
 })();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

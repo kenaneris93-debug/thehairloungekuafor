@@ -174,6 +174,18 @@ for (const t of ['13:00', '14:00']) await as('anon', null, `select request_appoi
 await as('anon', null, `select request_appointment('S P','0555 999 88 77',$1,null,$2,'15:00',false)`, [sakal, MON]);
 ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 77',$1,null,$2,'16:00',false)`, [sakal, MON])), 'Aynı numaradan 3\'ten fazla bekleyen talep engellenir');
 
+// Aynı randevudan ikinci adisyon açılamaz
+{
+  const sid = (await as('authenticated', MERT, `select my_staff_id() id`)).rows[0].id;
+  const ap = (await db.query(`insert into appointments(customer_name, phone, service_id, service_name, staff_id, day, at, duration, status)
+    values ('Tek Adisyon','0532 555 44 33',$1,'Saç kesimi',$2, salon_today() + 21, '11:00', 30, 'approved') returning id`, [svc, sid])).rows[0].id;
+  await as('authenticated', MERT, `select open_ticket('Tek Adisyon','',false,$1,$2)`, [JSON.stringify([{ service_id: svc }]), ap]);
+  const e = await fails_('authenticated', MERT, `select open_ticket('Tek Adisyon','',false,$1,$2)`, [JSON.stringify([{ service_id: svc }]), ap]);
+  ok(e && e.includes('zaten açılmış'), 'Aynı randevudan ikinci adisyon açılamaz (anlaşılır mesaj)');
+  ok(!(await fails_('authenticated', MERT, `select open_ticket('Telefonsuz','',false,$1)`, [JSON.stringify([{ service_id: svc }])])), 'Çalışan telefonsuz adisyon açabilir');
+  await db.query(`delete from tickets where appointment_id=$1 or customer_name='Telefonsuz'`, [ap]); await db.query(`delete from appointments where id=$1`, [ap]);
+}
+
 // KVKK silme: kişisel veri gider, ciro kalır
 {
   const before = (await as('authenticated', ADMIN, `select coalesce(sum(total),0)::int s from revenue_report(now() - interval '30 days')`)).rows[0].s;

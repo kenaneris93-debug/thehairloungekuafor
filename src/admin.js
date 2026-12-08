@@ -1,4 +1,4 @@
-import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount } from './lib.js';
+import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake } from './lib.js';
 import { calendar } from './calendar.js';
 
 const root = $('root');
@@ -298,6 +298,7 @@ function bind() {
 }
 
 async function refresh() {
+  await wake();
   try { await load(); render(); if (cal) await cal.reload(); }
   catch (e) { flash = { title: 'Veriler yüklenemedi', note: errText(e), err: true }; render(); }
 }
@@ -321,6 +322,8 @@ async function refresh() {
   });
   await refresh();
   setInterval(() => { if (!document.hidden && !root.contains(document.activeElement)) refresh(); }, 30000);
+  // Uygulamaya geri dönülünce hemen güncelle (telefonda arka plandan dönüş)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !root.contains(document.activeElement)) refresh(); });
 })();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

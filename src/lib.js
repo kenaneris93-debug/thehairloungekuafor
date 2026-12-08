@@ -36,9 +36,15 @@ export function since(p) {
 export const errText = e => {
   const m = e?.message || String(e);
   if (/Invalid login credentials/i.test(m)) return 'E-posta veya şifre hatalı.';
-  if (/Failed to fetch|NetworkError/i.test(m)) return 'İnternet bağlantısı yok gibi görünüyor.';
+  if (/Failed to fetch|NetworkError|Load failed|network connection was lost/i.test(m)) return 'İnternet bağlantısı yok gibi görünüyor. Bağlantı gelince tekrar deneyin.';
+  if (/JWT expired|invalid JWT|refresh_token|Refresh Token/i.test(m)) return 'Oturum süresi doldu. Sayfayı yenileyin; olmazsa çıkış yapıp tekrar girin.';
+  if (/tickets_one_per_appt/i.test(m)) return 'Bu randevunun adisyonu zaten açılmış.';
+  if (/duplicate key/i.test(m)) return 'Bu kayıt zaten var.';
   return m;
 };
+
+// Telefonda uygulama arka planda uzun kaldıysa oturum anahtarını yenile, sonra veriyi çek
+export async function wake() { try { await sb.auth.getSession(); } catch { /* yoksay */ } }
 
 export async function must(q) {
   const { data, error } = await q;

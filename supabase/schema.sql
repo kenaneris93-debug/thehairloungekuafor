@@ -388,6 +388,8 @@ begin
   end if;
   if sid is null then raise exception 'Çalışan hesabı bulunamadı'; end if;
   if coalesce(trim(p_name), '') = '' then raise exception 'Müşteri adı gerekli'; end if;
+  if p_appointment is not null and exists (select 1 from tickets where appointment_id = p_appointment) then
+    raise exception 'Bu randevunun adisyonu zaten açılmış'; end if;
   if jsonb_array_length(coalesce(p_items, '[]'::jsonb)) = 0 then raise exception 'En az bir hizmet seçin'; end if;
   insert into tickets(staff_id, appointment_id, customer_name, phone, consent)
     values (sid, p_appointment, trim(p_name), trim(coalesce(p_phone, '')), coalesce(p_consent, false))
