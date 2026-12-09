@@ -114,8 +114,12 @@ async function refresh() {
     notify: f => {
       $('formMsg').textContent = '';
       const box = document.createElement('div');
-      box.innerHTML = f.text ? `<div class="alert"><b>${esc(f.title)}</b><p>${esc(f.text)}</p><a class="btn wa sm" href="${esc(wa(f.phone, f.text))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a></div>` : `<div class="alert" style="background:var(--card);border-color:var(--line)"><b>${esc(f.title)}</b>${f.note ? `<p>${esc(f.note)}</p>` : ''}</div>`;
+      box.innerHTML = f.text ? `<div class="alert"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b><p>${esc(f.text)}</p><a class="btn wa sm" data-wsent href="${esc(wa(f.phone, f.text))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a></div>` : `<div class="alert" style="background:var(--card);border-color:var(--line)"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b>${f.note ? `<p>${esc(f.note)}</p>` : ''}</div>`;
       $('flashS')?.remove(); box.id = 'flashS'; $('calHost').before(box);
+      box.addEventListener('click', e => {
+        if (e.target.closest('[data-wsent]')) setTimeout(() => box.remove(), 400);
+        else if (e.target.closest('[data-fx]')) box.remove();
+      });
     },
     changed: async () => { await load(); render(); },
   });

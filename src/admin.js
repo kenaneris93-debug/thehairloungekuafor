@@ -94,8 +94,8 @@ function render() {
   for (const [k] of T) $('t-' + k).hidden = tab !== k;
   const f = flash;
   $('flash').innerHTML = !f ? '' : f.text
-    ? `<div class="alert"><b>${esc(f.title)}</b><p>${esc(f.text)}</p><a class="btn wa sm" href="${esc(wa(f.phone, f.text))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a> <span class="note">Alıcı: ${esc(f.phone)}</span></div>`
-    : `<div class="alert" style="border-color:${f.err ? '#c8202f' : 'var(--line)'};background:var(--card)"><b>${esc(f.title)}</b>${f.note ? `<p>${esc(f.note)}</p>` : ''}</div>`;
+    ? `<div class="alert"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b><p>${esc(f.text)}</p><a class="btn wa sm" data-wsent href="${esc(wa(f.phone, f.text))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a> <span class="note">Alıcı: ${esc(f.phone)}</span></div>`
+    : `<div class="alert" style="border-color:${f.err ? '#c8202f' : 'var(--line)'};background:var(--card)"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b>${f.note ? `<p>${esc(f.note)}</p>` : ''}</div>`;
 
   $('pend').innerHTML = D.pending.length ? D.pending.map(a => {
     const c = clash(a);
@@ -197,6 +197,11 @@ function bind() {
     const el = e.target; if (!el.dataset.tid) return;
     const t = D.open.find(x => x.id === el.dataset.tid), i = t.ticket_items.find(x => x.id === el.dataset.iid);
     i.price = Math.max(0, +el.value || 0); $('tt-' + t.id).textContent = tl(sum(t));
+  });
+  // Mesaj kutusu: WhatsApp'a gönderilince ya da ✕ ile kapanır
+  $('flash').addEventListener('click', e => {
+    if (e.target.closest('[data-wsent]')) { setTimeout(() => { flash = null; $('flash').innerHTML = ''; }, 400); return; }
+    if (e.target.closest('[data-fx]')) { flash = null; $('flash').innerHTML = ''; }
   });
   root.addEventListener('click', async e => {
     const dtk = e.target.closest('[data-deltk]');
