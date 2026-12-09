@@ -38,6 +38,11 @@ a{color:inherit}
 .btn.sm{min-height:36px;padding:6px 12px;font-size:14px}
 .btn:focus-visible,input:focus-visible,select:focus-visible,.chip:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .scene{display:block;width:100%;height:clamp(220px,30vw,380px);margin-top:28px}
+.photos{position:relative;width:100%;height:clamp(240px,42vw,560px);margin-top:28px;overflow:hidden;background:#111}
+.photos img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.2s ease}
+.photos img.on{opacity:1}
+.photos::before{content:"";position:absolute;inset:0 0 auto;height:60px;background:linear-gradient(var(--ox),transparent);z-index:1;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.photos img{transition:none}}
 .stripes{animation:pole 2.4s linear infinite}
 @keyframes pole{to{transform:translateY(-40px)}}
 @media(prefers-reduced-motion:reduce){.stripes{animation:none}}

@@ -165,3 +165,12 @@ document.addEventListener('click', e => {
   else if (a.id === 'mapBtn') track('yol_tarifi');
   else if (a.id === 'igBtn') track('instagram_tiklama');
 }, true);
+
+// Salon fotoğrafları: birden fazlaysa 5 saniyede bir değişir
+{
+  const ph = [...document.querySelectorAll('.photos img')];
+  if (ph.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    let i = 0;
+    setInterval(() => { if (document.hidden) return; ph[i].classList.remove('on'); i = (i + 1) % ph.length; ph[i].classList.add('on'); }, 5000);
+  }
+}
