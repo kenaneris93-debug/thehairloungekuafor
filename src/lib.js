@@ -124,3 +124,51 @@ export function passwordButton(host) {
     });
   };
 }
+
+// ---------- Müşteri önerisi: ad veya telefon yazılırken kayıtlı müşterileri altta gösterir ----------
+// opt: { name: input, phone: input, consent?: checkbox, onPick?: (c) => void }
+export function suggest(opt) {
+  const box = document.createElement('div');
+  box.className = 'sugg'; box.hidden = true; box.setAttribute('role', 'listbox');
+  let list = [], seq = 0, timer = null, active = -1;
+  const ago = t => { if (!t) return ''; const d = Math.round((Date.now() - new Date(t)) / 864e5); return d <= 0 ? 'bugün' : d === 1 ? 'dün' : d < 30 ? d + ' gün önce' : Math.round(d / 30) + ' ay önce'; };
+  const close = () => { box.hidden = true; active = -1; };
+  const pick = c => {
+    opt.name.value = c.name; if (opt.phone) opt.phone.value = c.phone || '';
+    if (opt.consent) opt.consent.checked = !!c.consent;
+    close(); opt.onPick?.(c);
+  };
+  const show = input => {
+    if (!list.length) return close();
+    input.insertAdjacentElement('afterend', box);
+    box.innerHTML = list.map((c, i) => `<button type="button" role="option" data-i="${i}" class="${i === active ? 'on' : ''}"><b>${esc(c.name)}</b> <span>${esc(c.phone || '')}</span><small>${c.visits ? c.visits + ' geliş' : 'yeni'}${c.last_service ? ' · son: ' + esc(c.last_service) : ''}${c.last_visit ? ' · ' + ago(c.last_visit) : ''}</small></button>`).join('');
+    box.hidden = false;
+  };
+  const run = input => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) { list = []; return close(); }
+    timer = setTimeout(async () => {
+      const my = ++seq;
+      const { data, error } = await sb.rpc('customer_suggest', { p_q: q });
+      if (my !== seq || error) return;
+      // Tam olarak seçilmiş müşteri yazılıysa listeyi gösterme
+      list = (data || []).filter(c => !(c.name === opt.name.value.trim() && (!opt.phone || (c.phone || '') === opt.phone.value.trim())));
+      active = -1; show(input);
+    }, 250);
+  };
+  for (const input of [opt.name, opt.phone].filter(Boolean)) {
+    input.setAttribute('autocomplete', 'off');
+    input.addEventListener('input', () => run(input));
+    input.addEventListener('blur', () => setTimeout(() => { if (!box.contains(document.activeElement)) close(); }, 200));
+    input.addEventListener('keydown', e => {
+      if (box.hidden) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length; show(input); }
+      else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); pick(list[active]); }
+      else if (e.key === 'Escape') close();
+    });
+  }
+  box.addEventListener('mousedown', e => e.preventDefault()); // tıklayınca input odağı kaybolmasın
+  box.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) pick(list[+b.dataset.i]); });
+  return { close };
+}

@@ -1,4 +1,4 @@
-import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake } from './lib.js';
+import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest } from './lib.js';
 import { calendar } from './calendar.js';
 
 const root = $('root');
@@ -250,6 +250,7 @@ function bind() {
     const x = picked.find(v => v.id === e.target.dataset.tp);
     if (x) { x.p = Math.max(0, +e.target.value || 0); renderTkPrices(); }
   });
+  suggest({ name: $('tN'), phone: $('tP'), consent: $('tC'), onPick: c => { if (c.last_staff_id && D.staff.some(x => x.id === c.last_staff_id && x.active) && !$('tB').value) $('tB').value = c.last_staff_id; } });
   let busyTk = false;
   const openTk = async pay => {
     if (busyTk) return;

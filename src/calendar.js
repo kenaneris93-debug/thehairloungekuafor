@@ -1,5 +1,5 @@
 // Günlük / haftalık randevu takvimi. Yönetim ve çalışan panelinde ortak kullanılır.
-import { sb, $, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, errText, must } from './lib.js';
+import { sb, $, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, errText, must, suggest } from './lib.js';
 
 const PX = 1.3;           // dakika başına piksel
 const SNAP = 15;          // boş alana tıklayınca saat 15 dakikaya yuvarlanır
@@ -79,7 +79,7 @@ export function calendar(host, opt) {
 
   function openForm(x) {
     const { services } = opt.ctx(), staff = staffList();
-    st.edit = x;
+    st.edit = x; st.slotStaff = false;
     const v = x || {};
     $('cForm').innerHTML = `<form class="box" id="apF" style="margin-bottom:16px">
       <h3>${x ? 'Randevuyu düzenle' : 'Yeni randevu'}</h3>
@@ -102,6 +102,10 @@ export function calendar(host, opt) {
       <p class="err" id="aErr"></p>
     </form>`;
     $('cForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    suggest({ name: $('aN'), phone: $('aP'), consent: $('aC'), onPick: c => {
+      if (!x && c.last_service_id && services.some(s => s.id === c.last_service_id)) $('aS').value = c.last_service_id;
+      if (!x && !opt.myStaff && c.last_staff_id && staff.some(s => s.id === c.last_staff_id) && !st.slotStaff) $('aB').value = c.last_staff_id;
+    } });
     $('aN').focus();
   }
 
@@ -150,7 +154,7 @@ export function calendar(host, opt) {
       const lanes = col.dataset.lanes.split(','), li = Math.min(lanes.length - 1, Math.floor((e.clientX - r.left) / r.width * lanes.length));
       const m = st.a + Math.floor(y / PX / SNAP) * SNAP;
       openForm(null);
-      $('aD').value = col.dataset.day; $('aT').value = fromM(m); $('aB').value = lanes[li];
+      $('aD').value = col.dataset.day; $('aT').value = fromM(m); $('aB').value = lanes[li]; st.slotStaff = true;
       return;
     }
     const x = st.edit;

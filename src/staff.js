@@ -1,4 +1,4 @@
-import { sb, configured, $, tl, esc, wa, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake } from './lib.js';
+import { sb, configured, $, tl, esc, wa, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest } from './lib.js';
 import { calendar } from './calendar.js';
 
 const root = $('root');
@@ -64,6 +64,7 @@ function bind() {
     if (s && !picked.some(x => x.id === s.id)) picked.push({ id: s.id, p: s.price });
     render(); $('newTk').scrollIntoView({ behavior: 'smooth' });
   });
+  suggest({ name: $('cName'), phone: $('cPhone'), consent: $('cMk') });
   let busy = false;
   $('newTk').addEventListener('submit', async e => {
     e.preventDefault();

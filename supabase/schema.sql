@@ -189,6 +189,40 @@ begin
   limit 300;
 end $$;
 
+-- Form yazarken müşteri önerisi (yönetim ve çalışanlar). En az 2 karakter, en fazla 8 sonuç.
+create or replace function public.customer_suggest(p_q text)
+returns table(key text, name text, phone text, consent boolean, visits int, last_visit timestamptz, last_service_id uuid, last_service text, last_staff_id uuid)
+language plpgsql stable security definer set search_path = public as $$
+declare q text := lower(trim(coalesce(p_q, ''))); qd text := regexp_replace(coalesce(p_q, ''), '\D', '', 'g');
+begin
+  if not is_admin() and my_staff_id() is null then raise exception 'Yetki yok'; end if;
+  if length(q) < 2 then return; end if;
+  return query
+  with ev as (
+    select phone_key(t.phone) k, t.customer_name nm, t.phone ph, t.consent cs, coalesce(t.closed_at, t.opened_at) ts,
+           case when t.status = 'closed' then 1 else 0 end v, null::uuid sid,
+           (select i.service_name from ticket_items i where i.ticket_id = t.id limit 1) sn, t.staff_id st
+      from tickets t
+    union all
+    select phone_key(a.phone), a.customer_name, a.phone, a.consent, a.created_at, 0, a.service_id, a.service_name, a.staff_id
+      from appointments a where a.status <> 'rejected'
+  ), m as (
+    select ev.k from ev where ev.k is not null and ev.nm <> 'Silinmiş müşteri'
+    group by ev.k
+    having bool_or(lower(ev.nm) like '%' || q || '%') or (length(qd) >= 3 and ev.k like '%' || qd || '%')
+  )
+  select ev.k,
+    (array_agg(ev.nm order by ev.ts desc))[1], (array_agg(ev.ph order by ev.ts desc))[1], (array_agg(ev.cs order by ev.ts desc))[1],
+    sum(ev.v)::int, max(ev.ts),
+    (array_agg(ev.sid order by ev.ts desc) filter (where ev.sid is not null))[1],
+    (array_agg(ev.sn order by ev.ts desc) filter (where ev.sn is not null))[1],
+    (array_agg(ev.st order by ev.ts desc) filter (where ev.st is not null))[1]
+  from ev join m on m.k = ev.k
+  group by ev.k
+  order by max(ev.ts) desc
+  limit 8;
+end $$;
+
 create or replace function public.customer_history(p_key text)
 returns table(kind text, ts timestamptz, day date, detail text, staff_id uuid, amount int, status text, pay text)
 language plpgsql stable security definer set search_path = public as $$
@@ -458,12 +492,12 @@ revoke execute on function public.approve_appointment(uuid), public.close_ticket
   public.revenue_report(timestamptz, timestamptz),
   public.open_ticket(text, text, boolean, jsonb, uuid, uuid), public.claim_staff(),
   public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean), public.cancel_appointment(uuid),
-  public.checkout_appointment(uuid, text, int), public.customer_list(text), public.customer_history(text), public.forget_customer(text) from public, anon;
+  public.checkout_appointment(uuid, text, int), public.customer_list(text), public.customer_history(text), public.forget_customer(text), public.customer_suggest(text) from public, anon;
 grant execute on function public.approve_appointment(uuid), public.close_ticket(uuid, text, jsonb),
   public.revenue_report(timestamptz, timestamptz),
   public.open_ticket(text, text, boolean, jsonb, uuid, uuid), public.claim_staff(),
   public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean), public.cancel_appointment(uuid),
-  public.checkout_appointment(uuid, text, int), public.customer_list(text), public.customer_history(text), public.forget_customer(text) to authenticated;
+  public.checkout_appointment(uuid, text, int), public.customer_list(text), public.customer_history(text), public.forget_customer(text), public.customer_suggest(text) to authenticated;
 grant execute on function public.busy_slots(date, date), public.request_appointment(text, text, uuid, uuid, date, time, boolean)
   to anon, authenticated;
 

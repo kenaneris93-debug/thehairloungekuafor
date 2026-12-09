@@ -186,6 +186,16 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   await db.query(`delete from tickets where appointment_id=$1 or customer_name='Telefonsuz'`, [ap]); await db.query(`delete from appointments where id=$1`, [ap]);
 }
 
+// Müşteri önerisi
+{
+  const r = (await as('authenticated', MERT, `select * from customer_suggest('ali')`)).rows;
+  ok(r.some(c => c.key === '5321112233' && c.phone), 'Çalışan isimle müşteri önerisi alır');
+  ok((await as('authenticated', ADMIN, `select * from customer_suggest('111 22')`)).rows.some(c => c.key === '5321112233'), 'Telefonla öneri');
+  ok((await as('authenticated', ADMIN, `select * from customer_suggest('a')`)).rows.length === 0, 'Tek harfle öneri yok');
+  ok(!!(await fails_('anon', null, `select * from customer_suggest('ali')`)), 'Ziyaretçi öneri alamaz');
+  ok(!!(await fails_('authenticated', '00000000-0000-0000-0000-0000000000ff', `select * from customer_suggest('ali')`)), 'Yetkisiz hesap öneri alamaz');
+}
+
 // KVKK silme: kişisel veri gider, ciro kalır
 {
   const before = (await as('authenticated', ADMIN, `select coalesce(sum(total),0)::int s from revenue_report(now() - interval '30 days')`)).rows[0].s;
