@@ -1,4 +1,4 @@
-import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest } from './lib.js';
+import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar } from './lib.js';
 import { calendar } from './calendar.js';
 
 const root = $('root');
@@ -319,6 +319,7 @@ async function refresh() {
     return;
   }
   root.innerHTML = $('ui').innerHTML;
+  pushBar($('pushHost'));
   bind();
   cal = calendar($('calHost'), {
     admin: true, myStaff: null, ctx: () => D,

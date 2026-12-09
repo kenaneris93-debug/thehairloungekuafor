@@ -98,7 +98,56 @@ export function wrongAccount(root, title, text) {
   $('relog').onclick = logout;
 }
 
-export async function logout() { await sb.auth.signOut(); location.reload(); }
+export async function logout() {
+  // Bu cihazdaki bildirim aboneliği çıkış yapan kişiye bildirim getirmesin
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const sub = await reg?.pushManager?.getSubscription();
+    if (sub) { await sb.rpc('remove_push', { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }
+  } catch { /* yoksay */ }
+  await sb.auth.signOut(); location.reload();
+}
+
+// ---------- Telefon bildirimleri ----------
+const VAPID = 'BDyjTdW0URdHXWN89wcUm_zpZYeJJQ4PP-7GzhZQH_GPJg8WpgdsbIgZZi-JBfO_hrHPS9XEwR3DvN48aG3RWzY';
+const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4); const b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// Panelde bildirim durumu çubuğu: kapalıysa "Bildirimleri aç", açıksa küçük "Deneme bildirimi"
+export async function pushBar(host) {
+  const bar = document.createElement('div'); bar.className = 'pushbar'; host.prepend(bar);
+  const msg = (h) => { bar.innerHTML = h; };
+  if (!('serviceWorker' in navigator)) return bar.remove();
+  if (isIOS() && !standalone()) return msg('<span>iPhone\'da bildirim almak için bu sayfayı Safari\'de <b>Paylaş → Ana Ekrana Ekle</b> ile ekleyip simgeden açın.</span>');
+  if (!('PushManager' in window) || !('Notification' in window)) return msg('<span>Bu tarayıcı bildirim desteklemiyor. Chrome veya ana ekran uygulamasını kullanın.</span>');
+  const reg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
+  const draw = async () => {
+    const sub = await reg.pushManager.getSubscription();
+    if (Notification.permission === 'denied') return msg('<span>Bildirimler bu cihazda engellenmiş. Telefon ayarlarından bu uygulamaya bildirim izni verin.</span>');
+    if (sub && Notification.permission === 'granted') {
+      await sb.rpc('save_push', { p_endpoint: sub.endpoint, p_p256dh: sub.toJSON().keys.p256dh, p_auth: sub.toJSON().keys.auth, p_ua: navigator.userAgent });
+      return msg('<span class="ok">🔔 Bu cihazda bildirimler açık.</span> <button class="lnk" id="pTest">Deneme gönder</button>');
+    }
+    msg('<span>🔕 Bu cihazda bildirimler kapalı.</span> <button class="btn sm" id="pOn">Bildirimleri aç</button>');
+  };
+  bar.addEventListener('click', async e => {
+    if (e.target.id === 'pOn') {
+      e.target.disabled = true;
+      try {
+        if (await Notification.requestPermission() !== 'granted') return draw();
+        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPID) });
+        const k = sub.toJSON().keys;
+        await must(sb.rpc('save_push', { p_endpoint: sub.endpoint, p_p256dh: k.p256dh, p_auth: k.auth, p_ua: navigator.userAgent }));
+        await draw();
+      } catch (err) { msg(`<span class="err">Bildirim açılamadı: ${esc(errText(err))}</span>`); }
+    } else if (e.target.id === 'pTest') {
+      e.target.disabled = true; e.target.textContent = 'Gönderildi, birkaç saniye içinde gelir';
+      try { await must(sb.rpc('test_push')); } catch (err) { e.target.textContent = errText(err); }
+    }
+  });
+  navigator.serviceWorker.addEventListener('message', ev => { if (ev.data === 'thl-yenile') location.reload(); });
+  draw().catch(() => bar.remove());
+}
 
 // Üst menüye "Şifre" düğmesi: giriş yapan kişi kendi şifresini değiştirir.
 export function passwordButton(host) {

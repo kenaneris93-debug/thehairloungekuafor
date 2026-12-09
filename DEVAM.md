@@ -68,6 +68,20 @@ Canlıda 6 Aralık itibarıyla sistem kullanılmış durumda: 1 randevu onaylanm
 - Sitenin alt bilgisindeki adres .hair olarak güncellendi.
 - **.com alınırsa:** Netlify'a alias olarak eklenir, otomatik olarak .hair'e yönlenir.
 
+## Telefon bildirimleri (9 Aralık)
+
+- **Altyapı:** Web Push. Cihaz abonelikleri `push_subs` tablosunda.
+- **Gönderim:** Supabase Edge Function `push` (`supabase/functions/push/index.ts`) gönderir. Veritabanı onu pg_net ile çağırır.
+- **SQL:** `supabase/push.sql`, schema.sql'den sonra uygulanır. Gerçek fonksiyon adresi ve paylaşılan sır `private.cfg` tablosunda; repoda yok.
+- **Gizli değerler:** Supabase Edge Function secrets: VAPID_PUBLIC, VAPID_PRIVATE, PUSH_SECRET. VAPID public anahtarı `src/lib.js` içinde (gizli değil).
+- **Olaylar:**
+  - Online talep → yönetim
+  - Talep onayı → berber
+  - İptal → yönetim + berber
+  - Başlangıçtan 10 dk önce → yönetim + berber (pg_cron, her dakika: `thl-hatirlatma`)
+- Müşteriye bildirim gitmez (müşteride uygulama yok).
+- iPhone'da yalnızca ana ekrana eklenmiş uygulamada çalışır.
+
 ## Önerilen sonraki geliştirmeler (sırayla)
 
 1. **Yeni randevu talebi bildirimi:** Şu an talep gelince kimseye haber gitmiyor; panele bakmak gerekiyor. Öneri: Telegram botu ile anlık bildirim (ücretsiz).

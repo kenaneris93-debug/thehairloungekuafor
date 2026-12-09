@@ -1,4 +1,4 @@
-import { sb, configured, $, tl, esc, wa, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest } from './lib.js';
+import { sb, configured, $, tl, esc, wa, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar } from './lib.js';
 import { calendar } from './calendar.js';
 
 const root = $('root');
@@ -107,6 +107,7 @@ async function refresh() {
   }
   me = await must(sb.from('staff').select('id,name').eq('id', sid).single());
   root.innerHTML = $('ui').innerHTML;
+  pushBar($('pushHost'));
   bind();
   await load();
   cal = calendar($('calHost'), {
