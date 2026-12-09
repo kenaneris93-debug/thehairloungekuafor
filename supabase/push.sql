@@ -75,10 +75,15 @@ create or replace function private.appt_events() returns trigger
 language plpgsql security definer set search_path = public, private as $$
 begin
   if tg_op = 'INSERT' then
-    if new.status = 'pending' then perform private.notify('talep', new.id); end if;
+    if new.status = 'pending' then perform private.notify('talep', new.id);
+    elsif new.status = 'approved' and not is_admin() then perform private.notify('yeni', new.id);
+    end if;
     return new;
   end if;
-  if new.status = 'cancelled' and old.status in ('pending', 'approved') then perform private.notify('iptal', new.id);
+  if new.status = 'approved' and old.status = 'approved' and not is_admin()
+     and (new.day is distinct from old.day or new.at is distinct from old.at or new.staff_id is distinct from old.staff_id) then
+    perform private.notify('degisti', new.id);
+  elsif new.status = 'cancelled' and old.status in ('pending', 'approved') then perform private.notify('iptal', new.id);
   elsif new.status = 'approved' and old.status = 'pending' then perform private.notify('onay', new.id);
   end if;
   return new;
@@ -92,7 +97,7 @@ begin
 end $$;
 
 drop trigger if exists appt_events on public.appointments;
-create trigger appt_events after insert or update of status on public.appointments
+create trigger appt_events after insert or update of status, day, at, staff_id on public.appointments
   for each row execute function private.appt_events();
 drop trigger if exists appt_reset_reminder on public.appointments;
 create trigger appt_reset_reminder before update of day, at on public.appointments

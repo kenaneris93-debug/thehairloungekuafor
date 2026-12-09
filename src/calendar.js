@@ -129,7 +129,7 @@ export function calendar(host, opt) {
 
   const msgOk = x => `Merhaba ${first(x.customer_name)}, ${fmtD(x.day)} saat ${hm(x.at)} için ${x.service_name} randevunuz oluşturuldu (berber: ${name(x.staff_id)}). The Hair Lounge, ${opt.ctx().settings.addr}`;
   const msgCancel = x => `Merhaba ${first(x.customer_name)}, ${fmtD(x.day)} saat ${hm(x.at)} randevunuz iptal edilmiştir. Yeni bir saat için bize yazabilirsiniz. The Hair Lounge`;
-  const tell = (title, x, text) => opt.notify(x.phone ? { title, text, phone: x.phone } : { title, note: 'Telefon numarası olmadığı için mesaj hazırlanmadı.' });
+  const tell = (title, x, text, kind = 'ok') => opt.notify(x.phone ? { title, text, phone: x.phone, id: x.id, kind } : { title, note: 'Telefon numarası olmadığı için mesaj hazırlanmadı.' });
 
   async function reload() {
     try { await load(); } catch (e) { opt.notify({ title: 'Takvim yüklenemedi', note: errText(e), err: true }); }
@@ -160,7 +160,7 @@ export function calendar(host, opt) {
     const x = st.edit;
     if (t.closest('#aDel') && x) {
       if (!window.confirm(`${x.customer_name} randevusu silinsin mi? Saat boşa çıkar.`)) return;
-      try { await must(sb.rpc('cancel_appointment', { p_id: x.id })); tell(`${x.customer_name} randevusu silindi.`, x, msgCancel(x)); $('cForm').innerHTML = ''; await opt.changed(); }
+      try { await must(sb.rpc('cancel_appointment', { p_id: x.id })); tell(`${x.customer_name} randevusu silindi.`, x, msgCancel(x), 'iptal'); $('cForm').innerHTML = ''; await opt.changed(); }
       catch (err) { $('aErr').textContent = errText(err); }
       return reload();
     }
@@ -196,9 +196,9 @@ export function calendar(host, opt) {
     };
     if (p.p_phone && p.p_phone.replace(/\D/g, '').length < 10) { $('aErr').textContent = 'Telefon numarası eksik görünüyor (boş da bırakabilirsiniz).'; return; }
     try {
-      await must(sb.rpc('save_appointment', p));
+      const newId = await must(sb.rpc('save_appointment', p));
       const sv = opt.ctx().services.find(s => s.id === p.p_service);
-      const saved = { customer_name: p.p_name, phone: p.p_phone, day: p.p_day, at: p.p_at, service_name: sv?.name || '', staff_id: p.p_staff };
+      const saved = { id: newId || x?.id, customer_name: p.p_name, phone: p.p_phone, day: p.p_day, at: p.p_at, service_name: sv?.name || '', staff_id: p.p_staff };
       tell(x ? `${p.p_name} randevusu güncellendi.` : `${p.p_name} randevusu takvime eklendi.`, saved, msgOk(saved));
       $('cForm').innerHTML = ''; st.edit = null;
       st.cur = pd(p.p_day);

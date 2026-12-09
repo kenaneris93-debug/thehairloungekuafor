@@ -36,6 +36,9 @@ Deno.serve(async (req) => {
     const ozet = `${a.customer_name} · ${tarih(a.day)} ${saat(a.at)} · ${a.service_name}`;
     if (type === "talep") {
       for (const u of adminIds) add(u, "Yeni online randevu talebi", `${ozet} · Berber: ${berber}. Onay bekliyor.`);
+    } else if (type === "yeni" || type === "degisti") {
+      const t = type === "yeni" ? "Personel randevu yazdı" : "Randevu değişti";
+      for (const u of adminIds) add(u, t, `${ozet} · Berber: ${berber}${a.phone ? ". Müşteriye mesajı gönderin." : ""}`);
     } else if (type === "onay") {
       add(st?.user_id, "Takviminize randevu eklendi", ozet);
     } else if (type === "iptal") {

@@ -2,12 +2,13 @@ import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, pr, firs
 import { calendar } from './calendar.js';
 
 const root = $('root');
-const D = { paid: new Set(), settings: null, services: [], staff: [], pending: [], approved: [], open: [], closed: [], report: [] };
+const D = { msgs: [], cancelledSent: [], paid: new Set(), settings: null, services: [], staff: [], pending: [], approved: [], open: [], closed: [], report: [] };
 let tab = 'masa', period = 'ay', flash = null, cal = null, picked = [];
 
 const stName = id => (D.staff.find(s => s.id === id) || { name: '?' }).name;
 const msgFor = t => (D.settings.msg_tpl || '').replace('{ad}', first(t.customer_name)).replace('{link}', D.settings.review_link || '');
 const okMsg = a => `Merhaba ${first(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} için ${a.service_name} randevunuz onaylandı (berber: ${stName(a.staff_id)}). The Hair Lounge, ${D.settings.addr}`;
+const cxMsg = a => `Merhaba ${first(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} randevunuz iptal edilmiştir. Yeni bir saat için bize yazabilirsiniz. The Hair Lounge`;
 const noMsg = a => `Merhaba ${first(a.customer_name)}, maalesef ${fmtD(a.day)} saat ${hm(a.at)} için randevu talebinizi karşılayamıyoruz. Başka bir saat için bize yazabilirsiniz. The Hair Lounge`;
 const closedFlash = (t, pay) => {
   const title = `${t.customer_name} adisyonu kapandı (${tl(sum(t))}, ${pay}).`;
@@ -17,7 +18,7 @@ const clash = a => D.approved.some(x => x.staff_id === a.staff_id && x.day === a
 
 async function load() {
   const today = ds(new Date());
-  const [settings, services, staff, pending, approved, open, closed, report] = await Promise.all([
+  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent] = await Promise.all([
     must(sb.from('settings').select('*').eq('id', 1).single()),
     must(sb.from('services').select('*').eq('active', true).order('sort')),
     must(sb.from('staff').select('*').order('sort')),
@@ -26,10 +27,13 @@ async function load() {
     must(sb.from('tickets').select('*,ticket_items(*)').eq('status', 'open').order('opened_at')),
     must(sb.from('tickets').select('*,ticket_items(*)').eq('status', 'closed').order('closed_at', { ascending: false }).limit(15)),
     must(sb.rpc('revenue_report', { p_from: since(period).toISOString() })),
+    must(sb.from('appointments').select('*').eq('status', 'cancelled').eq('wa_sent', 'ok').gte('day', today).order('day').order('at')),
   ]);
   const ids = approved.map(a => a.id);
   const paid = new Set(ids.length ? (await must(sb.from('tickets').select('appointment_id').in('appointment_id', ids))).map(t => t.appointment_id) : []);
   Object.assign(D, { settings, services, staff, pending, approved, open, closed, report, paid });
+  // Müşteriye gönderilmesi gereken WhatsApp mesajları (personelin yazdığı/değiştirdiği/iptal ettiği randevular)
+  D.msgs = [...approved.filter(a => a.phone && a.wa_sent !== 'ok').map(a => ({ a, kind: 'ok' })), ...cancelledSent.filter(a => a.phone).map(a => ({ a, kind: 'iptal' }))];
 }
 
 // ---------- Müşteriler ----------
@@ -89,12 +93,12 @@ function renderTkPrices() {
 }
 
 function render() {
-  const T = [['masa', 'Kasa', D.pending.length], ['ciro', 'Ciro'], ['randevu', 'Randevular'], ['musteri', 'Müşteriler'], ['ayar', 'Ayarlar']];
+  const T = [['masa', 'Kasa', D.pending.length], ['ciro', 'Ciro'], ['randevu', 'Randevular', D.msgs.length], ['musteri', 'Müşteriler'], ['ayar', 'Ayarlar']];
   $('tabs').innerHTML = T.map(([k, l, n]) => `<button class="chip" data-tab="${k}" aria-pressed="${tab === k}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   for (const [k] of T) $('t-' + k).hidden = tab !== k;
   const f = flash;
   $('flash').innerHTML = !f ? '' : f.text
-    ? `<div class="alert"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b><p>${esc(f.text)}</p><a class="btn wa sm" data-wsent href="${esc(wa(f.phone, f.text))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a> <span class="note">Alıcı: ${esc(f.phone)}</span></div>`
+    ? `<div class="alert"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b><p>${esc(f.text)}</p><a class="btn wa sm" data-wsent ${f.id && f.kind ? `data-wid="${f.id}" data-wkind="${f.kind}"` : ''} href="${esc(wa(f.phone, f.text))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a> <span class="note">Alıcı: ${esc(f.phone)}</span></div>`
     : `<div class="alert" style="border-color:${f.err ? '#c8202f' : 'var(--line)'};background:var(--card)"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b>${f.note ? `<p>${esc(f.note)}</p>` : ''}</div>`;
 
   $('pend').innerHTML = D.pending.length ? D.pending.map(a => {
@@ -123,6 +127,8 @@ function render() {
     return `<tr><td style="white-space:nowrap">${fmtT(t.closed_at)}</td><td>${esc(t.customer_name)}</td><td>${esc(stName(t.staff_id))}</td><td class="n">${tl(sum(t))}${lt !== sum(t) ? `<br><small class="note">liste ${tl(lt)}</small>` : ''}</td><td>${t.consent && t.phone ? `<a href="${esc(wa(t.phone, msgFor(t)))}" target="_blank" rel="noopener">Gönder</a>` : '<span class="note">İzin yok</span>'}</td></tr>`;
   }).join('');
 
+  $('msgs').innerHTML = D.msgs.length ? `<div class="box" style="margin-bottom:24px;border-color:#1c9e4f"><h3>Gönderilecek WhatsApp mesajları <span class="badge">${D.msgs.length}</span></h3><p class="note" style="margin:0 0 10px">Personelin yazdığı, değiştirdiği veya iptal ettiği randevular. Salon telefonundan gönderin.</p>` +
+    D.msgs.map(({ a, kind }) => `<div class="tk"><header><b>${esc(a.customer_name)}</b><span class="tag">${kind === 'iptal' ? 'İptal bilgisi' : 'Randevu bilgisi'}</span></header><p style="margin:6px 0" class="note">${esc(fmtD(a.day))} ${esc(hm(a.at))} · ${esc(a.service_name)} · ${esc(stName(a.staff_id))} · ${esc(a.phone)}</p><div class="row"><a class="btn wa sm" data-wa1="${a.id}" data-wkind="${kind}" href="${esc(wa(a.phone, kind === 'iptal' ? cxMsg(a) : okMsg(a)))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a><button class="btn ghost sm" style="color:var(--ink)" data-waskip="${a.id}" data-wkind="${kind}">Gönderme</button></div></div>`).join('') + '</div>' : '';
   $('upc').innerHTML = D.approved.length ? '<div class="scroll"><table><tr><th>Gün</th><th>Saat</th><th>Müşteri</th><th>Hizmet</th><th>Berber</th><th></th></tr>' + D.approved.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td class="n">${esc(hm(a.at))}</td><td>${esc(a.customer_name)}<br><span class="note">${esc(a.phone)}</span></td><td>${esc(a.service_name)}</td><td>${esc(stName(a.staff_id))}</td><td style="white-space:nowrap">${D.paid.has(a.id) ? '<span class="tag">Ödendi ✓</span>' : `<button class="btn sm" data-coa="${a.id}" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button> <button class="x" data-cancel="${a.id}" aria-label="Randevuyu iptal et">✕</button>`}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Onaylı randevu yok.</p>';
 
   if (tab === 'ayar' && !$('ayar').contains(document.activeElement)) renderSettings();
@@ -200,7 +206,8 @@ function bind() {
   });
   // Mesaj kutusu: WhatsApp'a gönderilince ya da ✕ ile kapanır
   $('flash').addEventListener('click', e => {
-    if (e.target.closest('[data-wsent]')) { setTimeout(() => { flash = null; $('flash').innerHTML = ''; }, 400); return; }
+    const ws = e.target.closest('[data-wsent]');
+    if (ws) { if (ws.dataset.wid) markWa(ws.dataset.wid, ws.dataset.wkind); setTimeout(() => { flash = null; $('flash').innerHTML = ''; }, 400); return; }
     if (e.target.closest('[data-fx]')) { flash = null; $('flash').innerHTML = ''; }
   });
   root.addEventListener('click', async e => {
@@ -211,6 +218,12 @@ function bind() {
       try { await must(sb.from('tickets').delete().eq('id', t.id).eq('status', 'open')); flash = { title: `${t.customer_name} adisyonu silindi.`, note: 'Ciroya işlenmedi.' }; }
       catch (err) { flash = { title: 'Silinemedi', note: errText(err), err: true }; }
       await refresh(); return;
+    }
+    const w1 = e.target.closest('[data-wa1],[data-waskip]');
+    if (w1) {
+      const id = w1.dataset.wa1 || w1.dataset.waskip;
+      D.msgs = D.msgs.filter(m => m.a.id !== id); setTimeout(render, 400);
+      markWa(id, w1.dataset.wkind); return;
     }
     const mc = e.target.closest('[data-cust]');
     if (mc) return showCustomer(mc.dataset.cust);
@@ -224,7 +237,7 @@ function bind() {
       if (ok) {
         const a = D.pending.find(x => x.id === ok.dataset.ok);
         await must(sb.rpc('approve_appointment', { p_id: a.id }));
-        flash = { title: `${a.customer_name} randevusu onaylandı ve takvime girdi.`, text: okMsg(a), phone: a.phone };
+        flash = { title: `${a.customer_name} randevusu onaylandı ve takvime girdi.`, text: okMsg(a), phone: a.phone, id: a.id, kind: 'ok' };
       } else if (no) {
         const a = D.pending.find(x => x.id === no.dataset.no);
         await must(sb.from('appointments').update({ status: 'rejected' }).eq('id', a.id));
@@ -238,7 +251,7 @@ function bind() {
         const a = D.approved.find(x => x.id === cn.dataset.cancel);
         if (!window.confirm(`${a.customer_name} randevusu iptal edilsin mi?`)) { btn.disabled = false; return; }
         await must(sb.from('appointments').update({ status: 'cancelled' }).eq('id', a.id));
-        flash = { title: `${a.customer_name} randevusu iptal edildi.`, text: noMsg(a), phone: a.phone };
+        flash = { title: `${a.customer_name} randevusu iptal edildi.`, text: cxMsg(a), phone: a.phone, ...(a.wa_sent === 'ok' ? { id: a.id, kind: 'iptal' } : {}) };
       }
     } catch (err) { flash = { title: 'İşlem yapılamadı', note: errText(err), err: true }; }
     await refresh(); scrollTo({ top: 0, behavior: 'smooth' });
@@ -301,6 +314,11 @@ function bind() {
     document.activeElement?.blur?.();
     await refresh(); renderSettings();
   });
+}
+
+async function markWa(id, kind) {
+  try { await must(sb.rpc('mark_wa', { p_id: id, p_kind: kind })); D.msgs = D.msgs.filter(m => m.a.id !== id); render(); }
+  catch (err) { flash = { title: 'Mesaj durumu kaydedilemedi', note: errText(err), err: true }; render(); }
 }
 
 async function refresh() {

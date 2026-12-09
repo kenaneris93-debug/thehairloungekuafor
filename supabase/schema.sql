@@ -527,3 +527,30 @@ select * from (values
   ('Çocuk kesimi', 800, null, 30, '', 9),
   ('Beyaz kapama', 1500, null, 45, '', 10)
 ) v where not exists (select 1 from public.services);
+
+-- ---------- Müşteriye WhatsApp mesajı: yalnızca yönetim panelinden (salon hattı) ----------
+-- wa_sent: müşteriye en son giden mesaj ('ok' = randevu bilgisi, 'iptal' = iptal bilgisi)
+alter table public.appointments add column if not exists wa_sent text check (wa_sent in ('ok', 'iptal'));
+
+-- Gün, saat, berber veya hizmet değişirse müşteriye yeni bilgi mesajı gerekir
+create or replace function public.appt_wa_reset() returns trigger language plpgsql as $$
+begin
+  if new.wa_sent = 'ok' and (new.day is distinct from old.day or new.at is distinct from old.at
+      or new.staff_id is distinct from old.staff_id or new.service_id is distinct from old.service_id) then
+    new.wa_sent := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists appt_wa_reset on public.appointments;
+create trigger appt_wa_reset before update of day, at, staff_id, service_id on public.appointments
+  for each row execute function public.appt_wa_reset();
+
+create or replace function public.mark_wa(p_id uuid, p_kind text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_kind not in ('ok', 'iptal') then raise exception 'Geçersiz mesaj türü'; end if;
+  update appointments set wa_sent = p_kind where id = p_id;
+end $$;
+revoke execute on function public.mark_wa(uuid, text) from public, anon;
+grant execute on function public.mark_wa(uuid, text) to authenticated;

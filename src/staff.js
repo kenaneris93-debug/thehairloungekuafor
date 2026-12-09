@@ -1,4 +1,4 @@
-import { sb, configured, $, tl, esc, wa, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar } from './lib.js';
+import { sb, configured, $, tl, esc, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar } from './lib.js';
 import { calendar } from './calendar.js';
 
 const root = $('root');
@@ -115,11 +115,12 @@ async function refresh() {
     notify: f => {
       $('formMsg').textContent = '';
       const box = document.createElement('div');
-      box.innerHTML = f.text ? `<div class="alert"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b><p>${esc(f.text)}</p><a class="btn wa sm" data-wsent href="${esc(wa(f.phone, f.text))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a></div>` : `<div class="alert" style="background:var(--card);border-color:var(--line)"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b>${f.note ? `<p>${esc(f.note)}</p>` : ''}</div>`;
+      // Müşteriye WhatsApp mesajı personelden gitmez; yönetim salon hattından gönderir.
+      if (f.text) f = { title: f.title, note: 'Müşteriye bilgi mesajı yönetim tarafından salon hattından gönderilecek.' };
+      box.innerHTML = `<div class="alert" style="background:var(--card);border-color:var(--line)"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b>${f.note ? `<p>${esc(f.note)}</p>` : ''}</div>`;
       $('flashS')?.remove(); box.id = 'flashS'; $('calHost').before(box);
       box.addEventListener('click', e => {
-        if (e.target.closest('[data-wsent]')) setTimeout(() => box.remove(), 400);
-        else if (e.target.closest('[data-fx]')) box.remove();
+        if (e.target.closest('[data-fx]')) box.remove();
       });
     },
     changed: async () => { await load(); render(); },

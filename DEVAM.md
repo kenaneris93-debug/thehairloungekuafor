@@ -95,3 +95,8 @@ Canlıda 6 Aralık itibarıyla sistem kullanılmış durumda: 1 randevu onaylanm
 - Testler: `npm run test:db` (yerel PostgreSQL 16; `PGHOST`, `PGPORT`, `PGUSER` ayarlanır).
 - Derleme: `npx vite build --mode production` (`.env.production` içinde herkese açık URL ve anon anahtar var). `dist` klasörü zip'lenip Netlify deploy API'sine gönderilir.
 - service_role ya da gizli anahtar hiçbir dosyaya yazılmaz.
+
+## WhatsApp mesajları yalnızca yönetimden (salon hattı)
+- Personel panelinde "WhatsApp'ta gönder" yok; personel randevu yazınca yönetime "Personel randevu yazdı" bildirimi gider (push türleri: yeni, degisti).
+- appointments.wa_sent ('ok'|'iptal'); mark_wa(p_id, p_kind) yalnız yönetim. Gün/saat/berber/hizmet değişince wa_sent sıfırlanır.
+- Yönetim > Randevular üstünde "Gönderilecek WhatsApp mesajları" kutusu: onaylı + mesaj gitmemiş, ya da iptal edilmiş + önceden bilgi gitmiş randevular.

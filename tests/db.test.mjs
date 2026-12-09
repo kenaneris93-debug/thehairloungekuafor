@@ -196,6 +196,19 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok(!!(await fails_('authenticated', '00000000-0000-0000-0000-0000000000ff', `select * from customer_suggest('ali')`)), 'Yetkisiz hesap öneri alamaz');
 }
 
+// WhatsApp mesaj durumu: yalnızca yönetim işaretler, saat değişince sıfırlanır
+{
+  const sid = (await as('authenticated', MERT, `select my_staff_id() id`)).rows[0].id;
+  const ap = (await db.query(`insert into appointments(customer_name, phone, service_id, service_name, staff_id, day, at, duration, status)
+    values ('Mesaj Test','0532 999 88 77',$1,'Saç kesimi',$2, salon_today() + 22, '12:00', 30, 'approved') returning id`, [svc, sid])).rows[0].id;
+  ok(!!(await fails_('authenticated', MERT, `select mark_wa($1,'ok')`, [ap])), 'Çalışan mesaj durumunu işaretleyemez');
+  await as('authenticated', ADMIN, `select mark_wa($1,'ok')`, [ap]);
+  ok((await db.query(`select wa_sent from appointments where id=$1`, [ap])).rows[0].wa_sent === 'ok', 'Yönetim gönderildi işaretler');
+  await db.query(`update appointments set at='13:00' where id=$1`, [ap]);
+  ok((await db.query(`select wa_sent from appointments where id=$1`, [ap])).rows[0].wa_sent === null, 'Saat değişince yeni mesaj gerekir');
+  await db.query(`delete from appointments where id=$1`, [ap]);
+}
+
 // KVKK silme: kişisel veri gider, ciro kalır
 {
   const before = (await as('authenticated', ADMIN, `select coalesce(sum(total),0)::int s from revenue_report(now() - interval '30 days')`)).rows[0].s;
