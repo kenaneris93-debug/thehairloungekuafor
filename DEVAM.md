@@ -100,3 +100,12 @@ Canlıda 6 Aralık itibarıyla sistem kullanılmış durumda: 1 randevu onaylanm
 - Personel panelinde "WhatsApp'ta gönder" yok; personel randevu yazınca yönetime "Personel randevu yazdı" bildirimi gider (push türleri: yeni, degisti).
 - appointments.wa_sent ('ok'|'iptal'); mark_wa(p_id, p_kind) yalnız yönetim. Gün/saat/berber/hizmet değişince wa_sent sıfırlanır.
 - Yönetim > Randevular üstünde "Gönderilecek WhatsApp mesajları" kutusu: onaylı + mesaj gitmemiş, ya da iptal edilmiş + önceden bilgi gitmiş randevular.
+
+## Cloudflare'e taşıma (DEVAM EDİYOR — 2026-12-10)
+- Netlify ücretsiz kredi bitti: yeni yayın yapılamıyor ("Account credit usage exceeded"). Site eski sürümle Netlify'da açık.
+- Cloudflare hesabı: account 513d763f4ff417a1f74f0c041d0443d3. Pages projesi `thehairloungekuafor` GitHub'a bağlı (main'e push = otomatik yayın), https://thehairloungekuafor.pages.dev
+- Cloudflare zone 662ad15a127494ed6e31847146d5a7f5 (Free) "pending". DNS: @ ve www CNAME → thehairloungekuafor.pages.dev (kullanıcı elle ekledi). Pages özel alan adları eklendi (pending).
+- ENGEL: alan adı Netlify üzerinden (Name.com) kayıtlı; nameserver değiştirme panelde yok. Kullanıcı answers.netlify.com'da destek isteği açacak: NS → jay.ns.cloudflare.com, liv.ns.cloudflare.com. 60 gün dolmadan (2027-02-05) başka kayıt firmasına transfer yok.
+- NS değişince: zone active → Pages alan adları active olmalı; Supabase site_url aynı kalır; netlify.toml artık gereksiz.
+- Cloudflare API anahtarının zone/DNS yazma yetkisi yok (yalnız Pages çalışıyor). Taşıma bitince kullanıcı anahtarı silecek (sohbete yapıştırılmıştı).
+- Doğrudan yükleme (wrangler pages deploy) bu ortamda çalışmaz: proxy, Cloudflare'in yükleme JWT'sini ezer.
