@@ -129,3 +129,22 @@
 @media(prefers-reduced-motion:reduce){.sp-side,.sv,.gal-dots button{transition:none}}
 .spb footer{margin-top:20px}
 .spb #kvkk{background:var(--pg)}
+
+/* Yorumlar */
+.rv-sum{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:var(--cd);border-radius:18px;box-shadow:var(--sh);padding:16px 18px;margin:8px 0 12px}
+.rv-sum .big{font-size:40px;font-weight:600;line-height:1}
+.rv-sum small{display:block;opacity:.7;font-size:13px}
+.rv-sum .acts2{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.rv-sum .btn{border-radius:999px}
+.stars{color:var(--ac);letter-spacing:1px;font-size:16px;white-space:nowrap}
+.rvg{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.rv{background:var(--cd);border-radius:18px;box-shadow:var(--sh);padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.rv header{display:flex;align-items:center;gap:10px}
+.rv header > div{flex:1;min-width:0}
+.rv header b{display:block}
+.rv header small{opacity:.65;font-size:12px}
+.rv .av{width:38px;height:38px;font-size:16px;font-weight:600;background:var(--acs);color:var(--ink);border:0}
+.rv p{margin:0;line-height:1.5;overflow-wrap:anywhere}
+.rv .rep{border-left:3px solid var(--ac);padding:4px 0 4px 10px;font-size:14px;opacity:.85}
+.rv .rep b{font-size:12px;display:block;margin-bottom:2px}
+.rv-src{font-size:12px;margin-top:10px}

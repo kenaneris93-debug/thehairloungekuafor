@@ -1,5 +1,6 @@
 import { sb, configured, $, DAYS, tl, esc, hm, toM, fromM, ds, pd, wd, fmtD, waNum, wa, pr, errText, must } from './lib.js';
 import './site.css';
+import { REVIEWS } from './reviews.js';
 
 // Salon fotoğrafları (public/foto). Yeni fotoğraf eklemek için bu listeye bir satır eklenir.
 const PHOTOS = [
@@ -66,7 +67,18 @@ function renderInfo() {
   const ig = (sl.ig || '').replace('@', '');
   $('igBtn').hidden = !ig; $('igBtn').href = 'https://instagram.com/' + encodeURIComponent(ig);
   $('revBtn').hidden = !sl.map_url; $('revBtn').href = sl.map_url || '#';
+  renderReviews(sl.map_url);
   cookieBar(sl.ga_id);
+}
+
+const AY = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
+const trD = d => { const [y, m, g] = d.split('-').map(Number); return `${g} ${AY[m - 1]} ${y}`; };
+const stars = r => `<span class="stars" aria-label="5 üzerinden ${r} yıldız">${'★'.repeat(Math.round(r))}${'☆'.repeat(5 - Math.round(r))}</span>`;
+function renderReviews(mapUrl) {
+  const R = REVIEWS, all = mapUrl || R.write;
+  $('rvSum').innerHTML = `<b class="big">${String(R.rating).replace('.', ',')}</b><div>${stars(R.rating)}<small>Google'da ${R.count} değerlendirme</small></div><span class="acts2"><a class="btn" href="${esc(all)}" target="_blank" rel="noopener" data-rev>Tümünü gör</a><a class="btn" href="${esc(R.write)}" target="_blank" rel="noopener" data-rev>Yorum yaz</a></span>`;
+  $('rvList').innerHTML = R.items.map(x => `<article class="rv"><header><span class="av">${esc(x.n[0])}</span><div><b>${esc(x.n)}</b><small>${trD(x.d)}</small></div>${stars(x.r)}</header><p>${esc(x.t)}</p>${x.rep ? `<div class="rep"><b>Salonun yanıtı</b><p>${esc(x.rep)}</p></div>` : ''}</article>`).join('');
+  $('rvSrc').textContent = `Yorumlar Google İşletme Profilimizden alınmıştır, puan ve sayı ${trD(R.asOf)} tarihlidir.`;
 }
 
 function renderSvcs() {
@@ -199,7 +211,7 @@ document.addEventListener('click', e => {
   else if (a.classList.contains('waL')) track('whatsapp_tiklama', { konum: a.closest('.dock') ? 'alt_cubuk' : 'sayfa' });
   else if (a.id === 'mapBtn') track('yol_tarifi');
   else if (a.id === 'igBtn') track('instagram_tiklama');
-  else if (a.id === 'revBtn') track('yorum_tiklama');
+  else if (a.id === 'revBtn' || a.hasAttribute('data-rev')) track('yorum_tiklama');
 }, true);
 
 // ---------- Galeri: kaydırılabilir, birden fazla fotoğrafta noktalar ve oklar ----------
