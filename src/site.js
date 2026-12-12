@@ -1,4 +1,10 @@
 import { sb, configured, $, DAYS, tl, esc, hm, toM, fromM, ds, pd, wd, fmtD, waNum, wa, pr, errText, must } from './lib.js';
+import './site.css';
+
+// Salon fotoğrafları (public/foto). Yeni fotoğraf eklemek için bu listeye bir satır eklenir.
+const PHOTOS = [
+  { s: '/foto/salon-1-800.webp', l: '/foto/salon-1-1600.webp', alt: 'The Hair Lounge salonu: duvardaki THL logosu ve bitkiler', pos: '50% 35%' },
+];
 
 let S = { settings: null, services: [], staff: [], busy: [] };
 const bk = { svc: null, staff: 'any', date: null, time: null };
@@ -40,12 +46,16 @@ function slots(date, svcId, stId) {
   return [...res.entries()].sort((x, y) => x[0] - y[0]);
 }
 
+const ini = n => esc(((n || '?').trim()[0] || '?').toLocaleUpperCase('tr-TR'));
+const svcName = id => S.services.find(x => x.id === id);
+
 function renderInfo() {
   const sl = S.settings;
-  $('svcList').innerHTML = S.services.map(s => `<div><span><b>${esc(s.name)}</b>${s.note ? `<small>${esc(s.note)}</small>` : ''}</span><span class="price">${pr(s)}</span></div>`).join('');
-  $('team').innerHTML = S.staff.map(s => `<div class="member"><div class="av">${esc((s.name || '?')[0])}</div><div><h3>${esc(s.name)}</h3><span class="note">${esc(s.title)}</span></div></div>`).join('');
+  $('svcCnt').textContent = S.services.length + ' hizmet';
+  $('team').innerHTML = S.staff.map(s => `<div class="mate"><div class="av">${ini(s.name)}</div><h3>${esc(s.name)}</h3><span class="note">${esc(s.title || '')}</span><button type="button" class="btn sm" data-pick-staff="${s.id}">Randevu al</button></div>`).join('');
   const td = wd(new Date());
   $('hours').innerHTML = (sl.hours || []).map((h, i) => `<div class="${i === td ? 'today' : ''}"><span>${DAYS[i]}${i === td ? ' (bugün)' : ''}</span><span class="price">${h.open ? esc(h.s) + ' – ' + esc(h.e) : 'Kapalı'}</span></div>`).join('');
+  openNow();
   $('addr').textContent = sl.addr;
   document.querySelectorAll('.waL').forEach(a => a.href = wa(sl.phone, 'Merhaba, randevu almak istiyorum.'));
   document.querySelectorAll('.telL').forEach(a => a.href = 'tel:+' + waNum(sl.phone));
@@ -54,31 +64,70 @@ function renderInfo() {
   $('pn1').textContent = sl.pn1 || ''; $('pn2').textContent = sl.pn2 || '';
   $('mapBtn').href = sl.map_url || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('The Hair Lounge ' + sl.addr);
   const ig = (sl.ig || '').replace('@', '');
+  $('igBtn').hidden = !ig; $('igBtn').href = 'https://instagram.com/' + encodeURIComponent(ig);
+  $('revBtn').hidden = !sl.map_url; $('revBtn').href = sl.map_url || '#';
   cookieBar(sl.ga_id);
-  $('igBtn').hidden = !ig; $('igBtn').href = 'https://instagram.com/' + encodeURIComponent(ig); $('igBtn').textContent = 'Instagram: @' + ig;
+}
+
+function renderSvcs() {
+  $('svcList').innerHTML = S.services.map(s => `<button type="button" class="sv" data-svc="${s.id}" aria-pressed="${s.id === bk.svc}"><b>${esc(s.name)}</b>${s.note ? `<small>${esc(s.note)}</small>` : ''}<span class="ft"><span class="dur">${s.duration} dk</span><span class="price">${pr(s)}</span><span class="pl" aria-hidden="true">${s.id === bk.svc ? '✓' : '+'}</span></span></button>`).join('');
+}
+
+// Şu an açık mı? (salon saatine göre)
+function openNow() {
+  const h = (S.settings.hours || []), now = new Date(), i = wd(now), m = now.getHours() * 60 + now.getMinutes(), d = h[i];
+  const el = $('openNow'); el.hidden = false;
+  if (d && d.open && m >= toM(d.s) && m < toM(d.e)) { el.className = 'open'; el.textContent = `Şu an açık · ${d.e}'e kadar`; return; }
+  for (let k = 0; k < 7; k++) {
+    const j = (i + k) % 7, x = h[j];
+    if (!x || !x.open || (k === 0 && m >= toM(x.s))) continue;
+    el.className = 'open closed'; el.textContent = `Şu an kapalı · ${k === 0 ? 'bugün' : k === 1 ? 'yarın' : DAYS[j]} ${x.s}'de açılır`; return;
+  }
+  el.hidden = true;
 }
 
 function renderBook() {
   if (!S.services.length) { $('bookF').innerHTML = '<p class="empty">Şu an online randevu alınamıyor. Lütfen WhatsApp\'tan yazın.</p>'; return; }
   if (!bk.svc || !S.services.some(s => s.id === bk.svc)) bk.svc = S.services[0].id;
-  $('bSvc').innerHTML = S.services.map(s => `<option value="${s.id}" ${s.id === bk.svc ? 'selected' : ''}>${esc(s.name)} · ${pr(s)} · ${s.duration} dk</option>`).join('');
-  $('bSt').innerHTML = '<option value="any">Fark etmez</option>' + S.staff.map(s => `<option value="${s.id}" ${s.id === bk.staff ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+  renderSvcs();
+  const s = svcName(bk.svc);
+  $('bSel').innerHTML = `<span><b>${esc(s.name)}</b><small>${s.duration} dk · ${pr(s)}</small></span><a href="#hizmetler" data-change-svc>Değiştir</a>`;
+  $('bSt').innerHTML = `<button type="button" class="any" data-st="any" aria-pressed="${bk.staff === 'any'}"><i>✦</i>Fark etmez</button>` + S.staff.map(x => `<button type="button" data-st="${x.id}" aria-pressed="${x.id === bk.staff}"><i>${ini(x.name)}</i>${esc((x.name || '').split(' ')[0])}</button>`).join('');
   const days = []; const d = new Date();
   for (let i = 0; i < 14; i++) { const x = new Date(d); x.setDate(d.getDate() + i); days.push(x); }
   if (!bk.date) bk.date = ds(days.find(x => slots(ds(x), bk.svc, bk.staff).length) || days[0]);
-  $('bDays').innerHTML = days.map(x => {
+  $('bDays').innerHTML = days.map((x, i) => {
     const k = ds(x), n = slots(k, bk.svc, bk.staff).length;
-    return `<button type="button" class="chip" data-day="${k}" aria-pressed="${k === bk.date}" ${n ? '' : 'disabled'}>${x.toLocaleDateString('tr-TR', { weekday: 'short' })}<br>${x.getDate()} ${x.toLocaleDateString('tr-TR', { month: 'short' })}</button>`;
+    const w = i === 0 ? 'Bugün' : i === 1 ? 'Yarın' : x.toLocaleDateString('tr-TR', { weekday: 'short' });
+    return `<button type="button" class="chip" data-day="${k}" aria-pressed="${k === bk.date}" ${n ? '' : 'disabled'}>${w}<br>${x.getDate()} ${x.toLocaleDateString('tr-TR', { month: 'short' })}</button>`;
   }).join('');
   const sl = slots(bk.date, bk.svc, bk.staff);
   if (!sl.some(([t]) => fromM(t) === bk.time)) bk.time = null;
   $('bSlots').innerHTML = sl.length ? sl.map(([t]) => `<button type="button" class="chip" data-time="${fromM(t)}" aria-pressed="${fromM(t) === bk.time}">${fromM(t)}</button>`).join('') : '<p class="empty">Bu gün için boş saat yok.</p>';
-  const s = S.services.find(x => x.id === bk.svc);
-  $('bSum').textContent = bk.time ? `${s.name}, ${fmtD(bk.date)} ${bk.time}` : 'Saat seçin';
+  $('bSum').textContent = bk.time ? `${fmtD(bk.date)}, saat ${bk.time}` : 'Saat seçin';
+  $('dockTxt').textContent = bk.time ? `Randevu al · ${bk.time}` : 'Randevu al';
 }
 
-$('bSvc').addEventListener('change', e => { bk.svc = e.target.value; bk.date = null; renderBook(); });
-$('bSt').addEventListener('change', e => { bk.staff = e.target.value; bk.date = null; renderBook(); });
+// Telefonda randevu paneli alttan açılır; masaüstünde sağda sabit durur
+const mobile = () => matchMedia('(max-width: 980px)').matches;
+function openBook() {
+  if (!mobile()) { $('randevu').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  $('randevu').classList.add('open'); $('bkShade').hidden = false; document.body.style.overflow = 'hidden';
+}
+function closeBook() { $('randevu').classList.remove('open'); $('bkShade').hidden = true; document.body.style.overflow = ''; }
+$('bkClose').addEventListener('click', closeBook);
+$('bkShade').addEventListener('click', closeBook);
+addEventListener('keydown', e => { if (e.key === 'Escape') closeBook(); });
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-open-book]')) { e.preventDefault(); openBook(); return; }
+  const sv = e.target.closest('[data-svc]');
+  if (sv) { bk.svc = sv.dataset.svc; bk.date = null; renderBook(); openBook(); return; }
+  const ps = e.target.closest('[data-pick-staff]');
+  if (ps) { bk.staff = ps.dataset.pickStaff; bk.date = null; renderBook(); openBook(); return; }
+  if (e.target.closest('[data-change-svc]')) { e.preventDefault(); closeBook(); $('hizmetler').scrollIntoView({ behavior: 'smooth' }); }
+});
+
+$('bSt').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b) return; bk.staff = b.dataset.st; bk.date = null; renderBook(); });
 $('bDays').addEventListener('click', e => { const b = e.target.closest('[data-day]'); if (!b) return; bk.date = b.dataset.day; bk.time = null; renderBook(); });
 $('bSlots').addEventListener('click', e => { const b = e.target.closest('[data-time]'); if (!b) return; bk.time = b.dataset.time; renderBook(); });
 
@@ -103,7 +152,7 @@ $('bookF').addEventListener('submit', async e => {
     return;
   }
   track('generate_lead', { yontem: 'online_randevu' });
-  msg.innerHTML = `<span class="ok">Talebiniz alındı: ${esc(fmtD(bk.date))} ${esc(bk.time)}.</span> Salon onayladığında WhatsApp'tan bilgi verilecek.`;
+  msg.innerHTML = `<span class="ok">✓ Talebiniz alındı: ${esc(fmtD(bk.date))} ${esc(bk.time)}.</span> Salon onayladığında WhatsApp'tan bilgi verilecek.`;
   bk.time = null; $('bName').value = ''; $('bPhone').value = ''; $('bOk').checked = false;
   renderBook();
 });
@@ -118,20 +167,6 @@ window.addEventListener('hashchange', kv);
 })();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-
-// Netlify rozeti varsa alttaki Ara/WhatsApp çubuğunu rozetin üstüne kaldır (rozet nerede olursa olsun)
-const nlb = () => {
-  const f = document.getElementById('nl-badge-frame'), dock = document.querySelector('.dock');
-  if (!dock) return;
-  let pad = '';
-  if (f && f.offsetWidth > 0 && f.offsetHeight > 0) {
-    const r = f.getBoundingClientRect(), fromBottom = innerHeight - r.top;
-    if (r.bottom > innerHeight - 120 && fromBottom < 200) pad = Math.ceil(fromBottom + 10) + 'px';
-  }
-  dock.style.paddingBottom = pad;
-};
-new MutationObserver(nlb).observe(document.body, { childList: true });
-addEventListener('resize', nlb); setInterval(nlb, 2000); nlb();
 
 // ---------- Google Analytics (yalnızca çerez onayından sonra) ----------
 const CK = 'thl_cerez';
@@ -164,13 +199,37 @@ document.addEventListener('click', e => {
   else if (a.classList.contains('waL')) track('whatsapp_tiklama', { konum: a.closest('.dock') ? 'alt_cubuk' : 'sayfa' });
   else if (a.id === 'mapBtn') track('yol_tarifi');
   else if (a.id === 'igBtn') track('instagram_tiklama');
+  else if (a.id === 'revBtn') track('yorum_tiklama');
 }, true);
 
-// Salon fotoğrafları: birden fazlaysa 5 saniyede bir değişir
+// ---------- Galeri: kaydırılabilir, birden fazla fotoğrafta noktalar ve oklar ----------
 {
-  const ph = [...document.querySelectorAll('.photos img')];
-  if (ph.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    let i = 0;
-    setInterval(() => { if (document.hidden) return; ph[i].classList.remove('on'); i = (i + 1) % ph.length; ph[i].classList.add('on'); }, 5000);
+  const tr = $('galTrack');
+  tr.innerHTML = PHOTOS.map((p, i) => `<figure><img src="${p.l}" srcset="${p.s} 800w, ${p.l} 1600w" sizes="100vw" alt="${esc(p.alt)}" style="object-position:${p.pos || '50% 50%'}" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}></figure>`).join('');
+  if (PHOTOS.length > 1) {
+    const dots = $('galDots'), nav = document.querySelectorAll('.gal-nav');
+    dots.innerHTML = PHOTOS.map((_, i) => `<button type="button" aria-label="${i + 1}. fotoğraf" aria-current="${i === 0}"></button>`).join('');
+    nav.forEach(b => b.hidden = false);
+    const cur = () => Math.round(tr.scrollLeft / tr.clientWidth);
+    const go = i => tr.scrollTo({ left: ((i + PHOTOS.length) % PHOTOS.length) * tr.clientWidth, behavior: 'smooth' });
+    tr.addEventListener('scroll', () => { const c = cur(); [...dots.children].forEach((d, i) => d.setAttribute('aria-current', i === c)); }, { passive: true });
+    dots.addEventListener('click', e => { const i = [...dots.children].indexOf(e.target); if (i >= 0) go(i); });
+    document.querySelector('.gal-nav.prev').onclick = () => go(cur() - 1);
+    document.querySelector('.gal-nav.next').onclick = () => go(cur() + 1);
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { if (!document.hidden) go(cur() + 1); }, 6000);
   }
+}
+
+// ---------- Sekmeler: kaydırırken bulunduğun bölüm işaretlenir ----------
+{
+  const tabs = [...document.querySelectorAll('#tabs a')];
+  const secs = tabs.map(a => document.querySelector(a.getAttribute('href')));
+  const io = new IntersectionObserver(es => {
+    for (const e of es) if (e.isIntersecting) {
+      const i = secs.indexOf(e.target);
+      tabs.forEach((a, j) => a.classList.toggle('on', j === i));
+      const t = tabs[i], bar = t.parentElement; bar.scrollLeft = t.offsetLeft - (bar.clientWidth - t.clientWidth) / 2;
+    }
+  }, { rootMargin: '-45% 0px -50% 0px' });
+  secs.forEach(s => s && io.observe(s));
 }
