@@ -1,5 +1,5 @@
 // Günlük / haftalık randevu takvimi. Yönetim ve çalışan panelinde ortak kullanılır.
-import { sb, $, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, errText, must, suggest } from './lib.js';
+import { sb, $, num, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, errText, must, suggest } from './lib.js';
 
 const PX = 1.3;           // dakika başına piksel
 const SNAP = 15;          // boş alana tıklayınca saat 15 dakikaya yuvarlanır
@@ -117,7 +117,7 @@ export function calendar(host, opt) {
       <p style="margin:0 0 4px"><b>${esc(x.customer_name)}</b> · ${esc(fmtD(x.day))} ${esc(hm(x.at))}</p>
       <p class="note" style="margin:0 0 12px">${esc(x.service_name)} · Berber: <b>${esc(name(x.staff_id))}</b> (ciro bu berbere yazılır)</p>
       <label for="coP">Tahsil edilen ücret (₺)${sv && sv.price_max ? ` · liste ${pr(sv)}` : ''}</label>
-      <input id="coP" type="number" min="0" step="50" inputmode="numeric" value="${sv ? sv.price : ''}">
+      <input id="coP" type="text" inputmode="numeric" value="${sv ? sv.price : ''}">
       <p class="note" style="margin:14px 0 6px">Ödeme nasıl yapıldı?</p>
       <div class="paybar"><button class="btn" type="button" data-co="Nakit">Nakit</button><button class="btn" type="button" data-co="Kart">Kart</button></div>
       <div class="btns" style="margin-top:10px"><button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Vazgeç</button></div>
@@ -167,8 +167,8 @@ export function calendar(host, opt) {
     if (t.closest('#aPay') && x) return checkout(x);
     const co = t.closest('[data-co]');
     if (co && x) {
-      const price = Math.round(+$('coP').value);
-      if ($('coP').value === '' || !(price >= 0)) { $('aErr').textContent = 'Ücreti girin.'; return; }
+      const price = num($('coP').value);
+      if (!/\d/.test($('coP').value)) { $('aErr').textContent = 'Ücreti girin.'; return; }
       host.querySelectorAll('[data-co]').forEach(b => { b.disabled = true; });
       try {
         await must(sb.rpc('checkout_appointment', { p_id: x.id, p_pay: co.dataset.co, p_price: price }));

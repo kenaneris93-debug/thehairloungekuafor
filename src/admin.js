@@ -1,4 +1,4 @@
-import { sb, configured, $, DAYS, tl, esc, hm, toM, ds, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar } from './lib.js';
+import { sb, configured, $, DAYS, tl, num, esc, hm, toM, ds, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar } from './lib.js';
 import { calendar } from './calendar.js';
 
 const root = $('root');
@@ -86,7 +86,7 @@ function renderTkPrices() {
   if (!$('tPr').contains(document.activeElement)) {
     $('tPr').innerHTML = picked.filter(x => svc(x.id).price_max).map(x => {
       const v = svc(x.id);
-      return `<label for="tp-${v.id}">${esc(v.name)} fiyatı (${pr(v)})</label><input id="tp-${v.id}" type="number" step="250" min="${v.price}" max="${v.price_max}" value="${x.p}" data-tp="${v.id}">`;
+      return `<label for="tp-${v.id}">${esc(v.name)} fiyatı (${pr(v)})</label><input id="tp-${v.id}" type="text" inputmode="numeric" value="${x.p}" data-tp="${v.id}">`;
     }).join('');
   }
   $('tTot').textContent = tl(picked.reduce((a, x) => a + x.p, 0));
@@ -107,7 +107,7 @@ function render() {
   }).join('') : '<p class="empty">Bekleyen randevu talebi yok.</p>';
 
   if (!$('allOpen').contains(document.activeElement)) {
-    $('allOpen').innerHTML = D.open.length ? D.open.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}</b><span class="tag">${esc(stName(t.staff_id))} · ${fmtT(t.opened_at)}</span></header>${t.consent ? '' : '<p class="note" style="margin:6px 0 0">Mesaj izni yok</p>'}<div class="items">${t.ticket_items.map(i => `<label class="it" for="ip-${i.id}"><span>${esc(i.service_name)}${i.price !== i.list_price ? `<small>Liste fiyatı ${tl(i.list_price)}</small>` : ''}</span><input type="number" min="0" step="50" id="ip-${i.id}" data-tid="${t.id}" data-iid="${i.id}" value="${i.price}" aria-label="${esc(i.service_name)} ücreti"></label>`).join('')}</div><div class="tot" style="margin:0 0 10px"><span>Toplam</span><span class="price" id="tt-${t.id}">${tl(sum(t))}</span></div><p class="note" style="margin:0 0 6px">Adisyonu kapat — ödeme şekli:</p><div class="paybar"><button class="btn sm" data-close="${t.id}" data-pay="Nakit">Kapat · Nakit</button><button class="btn sm" data-close="${t.id}" data-pay="Kart">Kapat · Kart</button></div><button class="linkdel" data-deltk="${t.id}">Yanlış açıldı, sil</button></div>`).join('') : '<p class="empty">Açık adisyon yok.</p>';
+    $('allOpen').innerHTML = D.open.length ? D.open.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}</b><span class="tag">${esc(stName(t.staff_id))} · ${fmtT(t.opened_at)}</span></header>${t.consent ? '' : '<p class="note" style="margin:6px 0 0">Mesaj izni yok</p>'}<div class="items">${t.ticket_items.map(i => `<label class="it" for="ip-${i.id}"><span>${esc(i.service_name)}${i.price !== i.list_price ? `<small>Liste fiyatı ${tl(i.list_price)}</small>` : ''}</span><input type="text" inputmode="numeric" id="ip-${i.id}" data-tid="${t.id}" data-iid="${i.id}" value="${i.price}" aria-label="${esc(i.service_name)} ücreti"></label>`).join('')}</div><div class="tot" style="margin:0 0 10px"><span>Toplam</span><span class="price" id="tt-${t.id}">${tl(sum(t))}</span></div><p class="note" style="margin:0 0 6px">Adisyonu kapat — ödeme şekli:</p><div class="paybar"><button class="btn sm" data-close="${t.id}" data-pay="Nakit">Kapat · Nakit</button><button class="btn sm" data-close="${t.id}" data-pay="Kart">Kapat · Kart</button></div><button class="linkdel" data-deltk="${t.id}">Yanlış açıldı, sil</button></div>`).join('') : '<p class="empty">Açık adisyon yok.</p>';
     renderTk();
   }
 
@@ -162,7 +162,7 @@ function renderSettings() {
     <p class="note">Kaldırılan çalışanın geçmiş cirosu raporlarda kalır. Çalışanın giriş yapabilmesi için Supabase'de aynı e-postayla bir kullanıcı açılmalıdır (README).</p></div>
   <div class="box"><h3>Hizmetler ve fiyatlar</h3>
     <div class="set sv"><span class="hd">Hizmet</span><span class="hd">Fiyat ₺</span><span class="hd">En fazla ₺</span><span class="hd">Süre dk</span><span></span></div>
-    ${D.services.map(s => `<div class="set sv"><input data-sv="${s.id}:name" value="${esc(s.name)}" aria-label="Hizmet adı"><input type="number" min="0" step="50" data-sv="${s.id}:price" value="${s.price}" aria-label="Fiyat"><input type="number" min="0" step="50" data-sv="${s.id}:price_max" value="${s.price_max ?? ''}" placeholder="—" aria-label="En yüksek fiyat"><input type="number" min="5" step="5" data-sv="${s.id}:duration" value="${s.duration}" aria-label="Süre (dakika)"><button class="x" data-delsv="${s.id}" aria-label="${esc(s.name)} hizmetini kaldır">✕</button></div>`).join('')}
+    ${D.services.map(s => `<div class="set sv"><input data-sv="${s.id}:name" value="${esc(s.name)}" aria-label="Hizmet adı"><input type="text" inputmode="numeric" data-sv="${s.id}:price" value="${s.price}" aria-label="Fiyat"><input type="text" inputmode="numeric" data-sv="${s.id}:price_max" value="${s.price_max ?? ''}" placeholder="—" aria-label="En yüksek fiyat"><input type="number" min="5" step="5" data-sv="${s.id}:duration" value="${s.duration}" aria-label="Süre (dakika)"><button class="x" data-delsv="${s.id}" aria-label="${esc(s.name)} hizmetini kaldır">✕</button></div>`).join('')}
     <button class="btn sm" id="addSv">+ Hizmet ekle</button>
     <p class="note">"En fazla" doluysa fiyat aralık olarak gösterilir; gerçek tutarı berber adisyonda girer.</p></div>
   </div>`;
@@ -187,7 +187,7 @@ async function saveField(el) {
       Object.assign(D.staff.find(s => s.id === id), { [f]: val });
     } else if (d.sv) {
       const [id, f] = d.sv.split(':');
-      const val = f === 'name' ? v : f === 'price_max' ? (+v > 0 ? +v : null) : Math.max(0, +v || 0);
+      const val = f === 'name' ? v : f === 'price_max' ? (num(v) > 0 ? num(v) : null) : num(v);
       await must(sb.from('services').update({ [f]: val }).eq('id', id));
       Object.assign(D.services.find(s => s.id === id), { [f]: val });
     } else return;
@@ -202,7 +202,7 @@ function bind() {
   $('allOpen').addEventListener('input', e => {
     const el = e.target; if (!el.dataset.tid) return;
     const t = D.open.find(x => x.id === el.dataset.tid), i = t.ticket_items.find(x => x.id === el.dataset.iid);
-    i.price = Math.max(0, +el.value || 0); $('tt-' + t.id).textContent = tl(sum(t));
+    i.price = num(el.value); $('tt-' + t.id).textContent = tl(sum(t));
   });
   // Mesaj kutusu: WhatsApp'a gönderilince ya da ✕ ile kapanır
   $('flash').addEventListener('click', e => {
@@ -266,7 +266,7 @@ function bind() {
   });
   $('tPr').addEventListener('input', e => {
     const x = picked.find(v => v.id === e.target.dataset.tp);
-    if (x) { x.p = Math.max(0, +e.target.value || 0); renderTkPrices(); }
+    if (x) { x.p = num(e.target.value); renderTkPrices(); }
   });
   suggest({ name: $('tN'), phone: $('tP'), consent: $('tC'), onPick: c => { if (c.last_staff_id && D.staff.some(x => x.id === c.last_staff_id && x.active) && !$('tB').value) $('tB').value = c.last_staff_id; } });
   let busyTk = false;

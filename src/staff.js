@@ -1,4 +1,4 @@
-import { sb, configured, $, tl, esc, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar } from './lib.js';
+import { sb, configured, $, tl, num, esc, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar } from './lib.js';
 import { calendar } from './calendar.js';
 
 const root = $('root');
@@ -24,7 +24,7 @@ function renderPicked() {
   if (!$('pickPr').contains(document.activeElement)) {
     $('pickPr').innerHTML = picked.filter(x => svc(x.id).price_max).map(x => {
       const s = svc(x.id);
-      return `<label for="pp-${s.id}">${esc(s.name)} fiyatı (${pr(s)})</label><input id="pp-${s.id}" type="number" step="250" min="${s.price}" max="${s.price_max}" value="${x.p}" data-pp="${s.id}">`;
+      return `<label for="pp-${s.id}">${esc(s.name)} fiyatı (${pr(s)})</label><input id="pp-${s.id}" type="text" inputmode="numeric" value="${x.p}" data-pp="${s.id}">`;
     }).join('');
   }
   $('pickTot').textContent = tl(picked.reduce((a, x) => a + x.p, 0));
@@ -53,7 +53,7 @@ function bind() {
   });
   $('pickPr').addEventListener('input', e => {
     const x = picked.find(v => v.id === e.target.dataset.pp);
-    if (x) { x.p = Math.max(0, +e.target.value || 0); renderPicked(); }
+    if (x) { x.p = num(e.target.value); renderPicked(); }
   });
   $('myAppts').addEventListener('click', e => {
     const b = e.target.closest('[data-fill]'); if (!b) return;
