@@ -109,3 +109,10 @@ Canlıda 6 Aralık itibarıyla sistem kullanılmış durumda: 1 randevu onaylanm
 - NS değişince: zone active → Pages alan adları active olmalı; Supabase site_url aynı kalır; netlify.toml artık gereksiz.
 - Cloudflare API anahtarının zone/DNS yazma yetkisi yok (yalnız Pages çalışıyor). Taşıma bitince kullanıcı anahtarı silecek (sohbete yapıştırılmıştı).
 - Doğrudan yükleme (wrangler pages deploy) bu ortamda çalışmaz: proxy, Cloudflare'in yükleme JWT'sini ezer.
+
+## YENİ ALAN ADI: thehairloungekuafor.com (2026-12-12)
+- Kullanıcı Cloudflare Registrar'dan aldı; zone c98a5e2708f5fc51c3cfb2d3e6338db3 aktif. Pages özel alan adları: thehairloungekuafor.com + www.
+- Koddaki adresler .com'a çevrildi; Supabase site_url .com, izinli yönlendirmelerde .hair ve pages.dev de var; push fonksiyonu yeniden yayınlandı.
+- Telefonlarda (Kenan, Gökhan, Şadet): yeni adreste giriş + bildirim aç + ana ekran simgesi yeniden.
+- Kullanıcı yapacak: Google İşletme ve Instagram linki .com'a.
+- .hair: Netlify NS değiştirirse .com'a 301 yönlendirme (Cloudflare Redirect Rule). Değiştirmezse 2027-12'de yenilemeyi kapat.

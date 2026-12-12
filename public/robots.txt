@@ -3,4 +3,4 @@ Allow: /
 Disallow: /yonetim/
 Disallow: /calisan/
 
-Sitemap: https://thehairloungekuafor.hair/sitemap.xml
+Sitemap: https://thehairloungekuafor.com/sitemap.xml

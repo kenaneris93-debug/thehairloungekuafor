@@ -38,7 +38,7 @@ Bütün yetki kuralları veritabanında (`supabase/schema.sql`) tanımlıdır; t
 
 ### 3. Alan adı
 
-Alan adı: `thehairloungekuafor.hair` (Netlify üzerinden alındı, DNS Netlify'da). Site ayarlarında birincil alan adı olarak tanımlı; `www` alt alan adı da bağlı. SSL sertifikası Netlify tarafından otomatik verilir.
+Alan adı: `thehairloungekuafor.com` (Cloudflare Registrar; DNS ve barındırma Cloudflare Pages, GitHub main dalına push = otomatik yayın). Eski `thehairloungekuafor.hair` Netlify üzerinden alındı; Netlify NS değiştirirse yeni adrese yönlendirilecek.
 
 ### 4. Çalışan hesapları
 
