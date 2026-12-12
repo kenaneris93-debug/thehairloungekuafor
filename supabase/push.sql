@@ -122,3 +122,7 @@ end $$;
 
 select cron.unschedule(jobid) from cron.job where jobname = 'thl-hatirlatma';
 select cron.schedule('thl-hatirlatma', '* * * * *', 'select private.send_reminders()');
+
+-- ---------- Haftalık kapanış: Cumartesi 23:30 (İstanbul = UTC+3 → 20:30 UTC) ----------
+select cron.unschedule(jobid) from cron.job where jobname = 'thl-hafta-kapanis';
+select cron.schedule('thl-hafta-kapanis', '30 20 * * 6', $$select private.notify('hafta')$$);

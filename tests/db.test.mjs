@@ -24,6 +24,8 @@ await db.exec(`
   create table auth.users(id uuid primary key, email text);
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+  create function auth.role() returns text language sql stable as
+    $$ select nullif(current_setting('test.role', true), '') $$;
   grant usage on schema auth to anon, authenticated;
   grant usage on schema public to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated;
@@ -217,6 +219,55 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok((await db.query(`select count(*)::int c from appointments where phone_key(phone)='5321112233' union all select count(*)::int from tickets where phone_key(phone)='5321112233'`)).rows.every(r => r.c === 0), 'Telefon hiçbir kayıtta kalmaz');
   const after = (await as('authenticated', ADMIN, `select coalesce(sum(total),0)::int s from revenue_report(now() - interval '30 days')`)).rows[0].s;
   ok(before === after, 'Ciro korunur');
+}
+
+// Kasa: gider, gün kapanışı, haftalık rapor
+{
+  const sid = (await as('authenticated', MERT, `select my_staff_id() id`)).rows[0].id;
+  ok(!!(await fails_('authenticated', MERT, `insert into expenses(amount, category) values (100,'Mutfak')`)), 'Çalışan gider giremez');
+  ok(!!(await fails_('authenticated', MERT, `select week_report()`)), 'Çalışan haftalık raporu göremez');
+  ok(!!(await fails_('anon', null, `select week_report()`)), 'Ziyaretçi haftalık raporu göremez');
+  await as('authenticated', ADMIN, `insert into expenses(amount, category, pay) values (300,'Mutfak','Nakit'),(1000,'Malzeme','Kart')`);
+  const t = (await as('authenticated', MERT, `select open_ticket('Kasa Test','',false,$1) id`, [JSON.stringify([{ service_id: svc }])])).rows[0].id;
+  ok(!!(await fails_('authenticated', ADMIN, `select close_day()`)), 'Açık adisyon varken gün kapatılamaz');
+  await as('authenticated', ADMIN, `select close_ticket($1,'Nakit','[]')`, [t]);
+  const w = (await as('authenticated', ADMIN, `select week_report() r`)).rows[0].r;
+  ok(w.exp_total === 1300 && w.exp_card === 1000, 'Haftalık rapor giderleri toplar');
+  ok(w.net === w.total - 1300 && w.cash_net === w.cash - 300, 'Kalan ve kasadaki nakit doğru');
+  ok(w.staff.some(x => x.id === sid && x.total > 0), 'Berber cirosu raporda');
+  // servis rolü (zamanlanmış bildirim) raporu okuyabilir
+  await db.exec(`select set_config('test.role','service_role',false)`);
+  ok(!(await fails_('authenticated', null, `select week_report()`)), 'Zamanlanmış görev raporu okuyabilir');
+  await db.exec(`select set_config('test.role','',false)`);
+  const c = (await as('authenticated', ADMIN, `select close_day() r`)).rows[0].r;
+  ok(c.total === w.total, 'Gün kapanışı özeti saklanır');
+  ok(!!(await fails_('authenticated', ADMIN, `insert into expenses(amount, category) values (50,'Diğer')`)), 'Kapanan güne gider eklenemez');
+  ok(!!(await fails_('authenticated', ADMIN, `delete from expenses where amount=300`)), 'Kapanan günün gideri silinemez');
+  const t2 = (await as('authenticated', MERT, `select open_ticket('Geç Müşteri','',false,$1) id`, [JSON.stringify([{ service_id: svc }])])).rows[0].id;
+  ok(!!(await fails_('authenticated', ADMIN, `select close_ticket($1,'Kart','[]')`, [t2])), 'Kapanan güne adisyon kapatılamaz');
+  ok(!!(await fails_('authenticated', ADMIN, `select close_day()`)), 'Gün iki kez kapatılamaz');
+  await as('authenticated', ADMIN, `select reopen_day(salon_today())`);
+  ok(!(await fails_('authenticated', ADMIN, `select close_ticket($1,'Kart','[]')`, [t2])), 'Gün yeniden açılınca adisyon kapatılır');
+}
+
+// Müşteri notu
+{
+  await as('authenticated', MERT, `select save_note('0532 777 66 55','Yanlar 0 numara')`);
+  ok((await as('authenticated', ADMIN, `select get_note('+90 532 777 66 55') n`)).rows[0].n === 'Yanlar 0 numara', 'Not telefon anahtarıyla bulunur');
+  ok(!!(await fails_('anon', null, `select get_note('0532 777 66 55')`)), 'Ziyaretçi notu göremez');
+  ok(!!(await fails_('authenticated', '00000000-0000-0000-0000-0000000000ff', `select save_note('0532 777 66 55','x')`)), 'Yetkisiz hesap not yazamaz');
+  ok((await as('authenticated', MERT, `select * from customer_notes`)).rows.length === 0, 'Not tablosu doğrudan okunamaz');
+  await as('authenticated', ADMIN, `select forget_customer('5327776655')`);
+  ok((await db.query(`select count(*)::int c from customer_notes`)).rows[0].c === 0, 'KVKK silmede not da silinir');
+}
+
+// Özel kapalı gün
+{
+  const day = (await db.query(`select (salon_today() + 9)::text d`)).rows[0].d;
+  await db.query(`update settings set closed_days = $1`, [JSON.stringify([day])]);
+  const e = await fails_('anon', null, `select request_appointment('Bayram Müşteri','0532 444 33 22',$1,null,$2,'11:00',false)`, [svc, day]);
+  ok(!!e && /kapalı/.test(e), 'Kapalı güne siteden randevu alınmaz');
+  await db.query(`update settings set closed_days = '[]'`);
 }
 
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');

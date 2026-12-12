@@ -251,6 +251,7 @@ begin
   get diagnostics n = row_count;
   update tickets set customer_name = 'Silinmiş müşteri', phone = '', consent = false where phone_key(phone) = p_key;
   get diagnostics m = row_count;
+  delete from customer_notes where key = p_key;
   return n + m;
 end $$;
 
@@ -554,3 +555,176 @@ begin
 end $$;
 revoke execute on function public.mark_wa(uuid, text) from public, anon;
 grant execute on function public.mark_wa(uuid, text) to authenticated;
+
+-- =====================================================================
+-- Kasa: giderler, gün kapanışı, haftalık kapanış raporu
+-- =====================================================================
+create table if not exists public.expenses (
+  id uuid primary key default gen_random_uuid(),
+  day date not null default salon_today(),
+  amount int not null check (amount > 0),
+  category text not null check (category in ('Kira','Malzeme','Fatura','Maaş ve prim','Mutfak','Diğer')),
+  note text not null default '' check (length(note) <= 200),
+  pay text not null default 'Nakit' check (pay in ('Nakit','Kart')),
+  created_at timestamptz not null default now(),
+  created_by uuid default auth.uid()
+);
+create index if not exists expenses_day on public.expenses(day);
+
+create table if not exists public.day_closings (
+  day date primary key,
+  closed_at timestamptz not null default now(),
+  closed_by uuid,
+  totals jsonb not null
+);
+
+alter table public.expenses enable row level security;
+alter table public.day_closings enable row level security;
+drop policy if exists expenses_admin on public.expenses;
+create policy expenses_admin on public.expenses for all using (is_admin()) with check (is_admin());
+drop policy if exists closings_read on public.day_closings;
+create policy closings_read on public.day_closings for select using (is_admin());
+
+create or replace function public.day_closed(p_day date) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from day_closings where day = p_day);
+$$;
+
+-- Kapatılmış güne gider eklenemez, silinemez, değiştirilemez
+create or replace function public.expenses_lock() returns trigger language plpgsql as $$
+begin
+  if tg_op <> 'INSERT' and day_closed(old.day) then raise exception 'Bu gün kapatıldı; gideri değiştirmek için önce günü yeniden açın'; end if;
+  if tg_op <> 'DELETE' and day_closed(new.day) then raise exception 'Bu gün kapatıldı; gider eklemek için önce günü yeniden açın'; end if;
+  return coalesce(new, old);
+end $$;
+drop trigger if exists expenses_lock on public.expenses;
+create trigger expenses_lock before insert or update or delete on public.expenses for each row execute function public.expenses_lock();
+
+-- Kapatılmış güne adisyon kapatılamaz (closed_at o güne düşen adisyon)
+create or replace function public.tickets_lock() returns trigger language plpgsql as $$
+begin
+  if new.status = 'closed' and (old.status is distinct from 'closed')
+     and day_closed((coalesce(new.closed_at, now()) at time zone 'Europe/Istanbul')::date) then
+    raise exception 'Bugün kapatıldı; adisyon kapatmak için önce günü yeniden açın';
+  end if;
+  return new;
+end $$;
+drop trigger if exists tickets_lock on public.tickets;
+create trigger tickets_lock before insert or update of status on public.tickets for each row execute function public.tickets_lock();
+
+-- Dönem raporu: ciro, berber cirosu, giderler, kalan. Tarihler salon saatine göre, iki uç dahil.
+create or replace function public.period_report(p_from date, p_to date) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare r jsonb; rev jsonb; st jsonb; ex jsonb; cats jsonb; open_n int;
+begin
+  if not (is_admin() or coalesce(auth.role(), '') = 'service_role') then raise exception 'Yetki yok'; end if;
+  select jsonb_build_object(
+      'total', coalesce(sum(i.price), 0), 'card', coalesce(sum(i.price) filter (where t.pay = 'Kart'), 0),
+      'list_total', coalesce(sum(i.list_price), 0), 'tickets', count(distinct t.id))
+    into rev
+    from tickets t join ticket_items i on i.ticket_id = t.id
+    where t.status = 'closed' and (t.closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to;
+  select coalesce(jsonb_agg(x order by x.total desc, x.name), '[]') into st from (
+    select s.id, s.name, coalesce(sum(i.price), 0)::int total, count(distinct t.id)::int tickets,
+           coalesce(sum(i.price) filter (where t.pay = 'Kart'), 0)::int card
+    from staff s
+    left join tickets t on t.staff_id = s.id and t.status = 'closed'
+      and (t.closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to
+    left join ticket_items i on i.ticket_id = t.id
+    group by s.id, s.name, s.active
+    having s.active or count(t.id) > 0) x;
+  select jsonb_build_object('total', coalesce(sum(amount), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0))
+    into ex from expenses where day between p_from and p_to;
+  select coalesce(jsonb_agg(jsonb_build_object('category', category, 'total', tot) order by tot desc), '[]') into cats
+    from (select category, sum(amount)::int tot from expenses where day between p_from and p_to group by category) c;
+  select count(*) into open_n from tickets where status = 'open';
+  r := jsonb_build_object('from', p_from, 'to', p_to,
+    'total', (rev->>'total')::int, 'card', (rev->>'card')::int, 'cash', (rev->>'total')::int - (rev->>'card')::int,
+    'list_total', (rev->>'list_total')::int, 'tickets', (rev->>'tickets')::int, 'staff', st,
+    'exp_total', (ex->>'total')::int, 'exp_card', (ex->>'card')::int, 'exp_cash', (ex->>'total')::int - (ex->>'card')::int,
+    'exp_by_cat', cats, 'net', (rev->>'total')::int - (ex->>'total')::int,
+    'cash_net', ((rev->>'total')::int - (rev->>'card')::int) - ((ex->>'total')::int - (ex->>'card')::int),
+    'open_tickets', open_n);
+  return r;
+end $$;
+
+-- Haftalık kapanış: Pazartesi–Cumartesi (Pazar kapalı; olursa haftaya dahil edilir) ve önceki hafta karşılaştırması
+create or replace function public.week_report(p_monday date default null) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare m date := coalesce(p_monday, date_trunc('week', salon_today())::date); cur jsonb; prev jsonb;
+begin
+  cur := period_report(m, m + 6);
+  prev := period_report(m - 7, m - 1);
+  return cur || jsonb_build_object('prev_total', prev->'total', 'prev_net', prev->'net');
+end $$;
+
+-- Günü kapat: açık adisyon kalmamalı; özet saklanır, o güne kayıt eklenemez
+create or replace function public.close_day(p_day date default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare d date := coalesce(p_day, salon_today()); n int; r jsonb;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if d > salon_today() then raise exception 'İleri bir tarih kapatılamaz'; end if;
+  if day_closed(d) then raise exception 'Bu gün zaten kapatıldı'; end if;
+  select count(*) into n from tickets where status = 'open';
+  if n > 0 then raise exception 'Açık adisyon var (%). Önce kapatın veya silin.', n; end if;
+  r := period_report(d, d);
+  insert into day_closings(day, closed_by, totals) values (d, auth.uid(), r);
+  return r;
+end $$;
+
+create or replace function public.reopen_day(p_day date) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  delete from day_closings where day = p_day;
+end $$;
+
+-- =====================================================================
+-- Müşteri notu (telefon anahtarına bağlı): yönetim ve berberler görür/yazar
+-- =====================================================================
+create table if not exists public.customer_notes (
+  key text primary key,
+  note text not null check (length(note) <= 500),
+  updated_at timestamptz not null default now(),
+  updated_by uuid
+);
+alter table public.customer_notes enable row level security;
+
+create or replace function public.get_note(p_phone text) returns text
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() and my_staff_id() is null then raise exception 'Yetki yok'; end if;
+  return (select note from customer_notes where key = phone_key(p_phone));
+end $$;
+
+create or replace function public.save_note(p_phone text, p_note text) returns void
+language plpgsql security definer set search_path = public as $$
+declare k text := phone_key(p_phone);
+begin
+  if not is_admin() and my_staff_id() is null then raise exception 'Yetki yok'; end if;
+  if k is null then raise exception 'Telefon numarası gerekli'; end if;
+  if coalesce(trim(p_note), '') = '' then delete from customer_notes where key = k; return; end if;
+  insert into customer_notes(key, note, updated_by) values (k, left(trim(p_note), 500), auth.uid())
+  on conflict (key) do update set note = excluded.note, updated_at = now(), updated_by = auth.uid();
+end $$;
+
+-- =====================================================================
+-- Özel kapalı günler (bayram, izin): siteden o güne randevu alınmaz
+-- =====================================================================
+alter table public.settings add column if not exists closed_days jsonb not null default '[]';
+
+create or replace function public.closed_day_guard() returns trigger language plpgsql as $$
+begin
+  if new.status = 'pending' and exists (select 1 from settings, jsonb_array_elements_text(closed_days) x where x = new.day::text) then
+    raise exception 'Salon bu gün kapalı';
+  end if;
+  return new;
+end $$;
+drop trigger if exists closed_day_guard on public.appointments;
+create trigger closed_day_guard before insert on public.appointments for each row execute function public.closed_day_guard();
+
+revoke execute on function public.period_report(date, date), public.week_report(date), public.close_day(date), public.reopen_day(date),
+  public.get_note(text), public.save_note(text, text), public.day_closed(date) from public, anon;
+grant execute on function public.period_report(date, date), public.week_report(date), public.close_day(date), public.reopen_day(date),
+  public.get_note(text), public.save_note(text, text), public.day_closed(date) to authenticated;
