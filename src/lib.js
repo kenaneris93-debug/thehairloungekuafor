@@ -9,7 +9,7 @@ export const configured = !!sb;
 export const DAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 export const $ = id => document.getElementById(id);
 // Fiyat kutusu: "3.000", "3 000 ₺" gibi yazımlar 3000 olarak okunur (nokta binlik ayracıdır)
-export const num = v => +String(v ?? '').replace(/[^\d]/g, '') || 0;
+export const num = v => +String(v ?? '').replace(/,\d{1,2}\s*(₺|tl)?\s*$/i, '').replace(/[^\d]/g, '') || 0;
 export const tl = n => new Intl.NumberFormat('tr-TR').format(Math.round(n || 0)) + ' ₺';
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const hm = t => String(t || '').slice(0, 5);
