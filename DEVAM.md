@@ -116,3 +116,9 @@ Canlıda 6 Aralık itibarıyla sistem kullanılmış durumda: 1 randevu onaylanm
 - Telefonlarda (Kenan, Gökhan, Şadet): yeni adreste giriş + bildirim aç + ana ekran simgesi yeniden.
 - Kullanıcı yapacak: Google İşletme ve Instagram linki .com'a.
 - .hair: Netlify NS değiştirirse .com'a 301 yönlendirme (Cloudflare Redirect Rule). Değiştirmezse 2027-12'de yenilemeyi kapat.
+
+## Durum (12 Aralık 2026 akşamı)
+- thehairloungekuafor.com ve www aktif; site açılıyor, yeni ana sayfa ve Google yorumları bölümü yayında.
+- Yorumlar src/reviews.js içinde sabit kopya (Windsor deneme sürümü yalnız son 30 günü veriyor). Karar bekliyor: "86 değerlendirme" sayısı kaldırılıp Google linki mi konsun?
+- YARIN: Yönetim ve çalışan panellerine ana sayfanın görünümü (renk, kart, sekme) uygulanacak; işleyiş değişmeyecek.
+- Bekleyen: canlı fiyatlar yanlış (saç kesimi 1, perma 4–8, damat traşı 3); ekibin yeni adreste bildirim açması ve ana ekran simgesi; Google İşletme ve Instagram linkini .com yapma; ek salon fotoğrafları.
