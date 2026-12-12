@@ -1,0 +1,65 @@
+/* Yönetim ve çalışan panelleri: ana sayfayla aynı görünüm.
+   Açık sıcak zemin, beyaz yuvarlak kartlar, pirinç vurgu, hap şeklinde sekmeler ve düğmeler. */
+.pnl{--pg:light-dark(#f3f1ed,#0e0e0e);--cd:light-dark(#ffffff,#191919);--ac:light-dark(#9c7a45,#c9a86b);--acs:light-dark(#f3ecdf,#2a2418);--sh:0 1px 2px rgba(0,0,0,.05),0 8px 28px rgba(0,0,0,.07);background:var(--pg)}
+.pnl .pane{background:var(--pg);padding-top:clamp(18px,3vw,36px)}
+.pnl .ptitle{align-items:center;margin-bottom:14px}
+.pnl .ptitle h1{font-size:clamp(26px,3.6vw,38px);font-weight:500;letter-spacing:-.02em}
+.pnl .ptitle .btn.ghost{border-width:1px}
+.pnl .btn{border-radius:999px}
+.pnl .btn.ghost{border-width:1px}
+.pnl .box{background:var(--cd);border:0;border-radius:20px;box-shadow:var(--sh);padding:clamp(16px,2.2vw,24px)}
+.pnl .box h3{font-size:20px;font-weight:600;letter-spacing:-.01em}
+.pnl h4{margin:18px 0 4px;font-size:16px;font-weight:600}
+
+/* Sekmeler: ana sayfadaki gibi yapışkan hap çubuğu */
+.pnl .tabs{position:sticky;top:56px;z-index:15;border:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:4px;padding:6px;margin:0 0 20px;background:var(--cd);border-radius:999px;box-shadow:var(--sh)}
+.pnl .tabs::-webkit-scrollbar{display:none}
+.pnl .tabs .chip{flex:none;border:0;background:transparent;color:var(--mut);font-weight:500;font-size:15px;padding:8px 16px;min-height:40px}
+.pnl .tabs .chip[aria-pressed=true]{background:var(--ink);color:var(--cd)}
+@media(max-width:600px){.pnl .tabs{border-radius:16px}}
+
+/* Alanlar */
+.pnl input,.pnl select{border-radius:12px;background:var(--pg);border:1px solid transparent}
+.pnl input:focus,.pnl select:focus{border-color:var(--ac);outline:none;background:var(--cd)}
+.pnl .chip{border-radius:999px}
+.pnl .chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink)}
+.pnl .x{border-radius:999px;background:var(--cd)}
+
+/* Kartlar içindeki öğeler */
+.pnl .tk{background:var(--pg);border:0;border-radius:16px}
+.pnl .tag{background:var(--acs)}
+.pnl .kpi{background:var(--cd);border:0;border-radius:16px;box-shadow:var(--sh)}
+.pnl .box .kpi{background:var(--pg);box-shadow:none}
+.pnl .kpi.hi,.pnl .box .kpi.hi{background:var(--acs)}
+.pnl .bars .tr{background:var(--pg);border-radius:999px}
+.pnl .bars .fl{background:var(--ac);border-radius:999px}
+.pnl .alert{border-radius:16px}
+.pnl table th{font-weight:600;font-size:13px;color:var(--mut)}
+.pnl .cal{border-radius:14px;overflow:hidden}
+
+/* Kasa: gün ve hafta kapanışı */
+.dh{display:flex;justify-content:space-between;align-items:center;gap:10px 16px;flex-wrap:wrap}
+.wnav{display:flex;align-items:center;gap:6px;font-weight:500;font-size:15px}
+.wnav .chip{min-width:40px;justify-content:center;font-size:18px;padding:4px 12px}
+.wnav .chip:disabled{opacity:.35;cursor:default}
+.wsum{display:grid;gap:10px}
+.wsum>div{background:var(--pg);border-radius:14px;padding:12px 14px}
+.wsum>div.hi{background:var(--acs)}
+.wsum span{display:block;font-size:14px;color:var(--mut)}
+.wsum b{font:500 clamp(24px,3vw,30px) Jost,system-ui,sans-serif;white-space:nowrap}
+.wsum small{display:block;color:var(--mut);font-size:13px;line-height:1.5}
+.wsum small b{font:inherit;font-weight:700}
+.up{color:#1d7a3c}.down{color:#c8202f}
+
+/* Ayarlar: kaydedilmemiş değişiklik ve Kaydet çubuğu */
+.dirty{border-color:#d9a400!important;background:light-dark(#fff8e1,#2a2410)!important}
+.savebar{position:sticky;bottom:14px;z-index:30;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:16px;padding:8px 8px 8px 18px;border-radius:999px;background:#111;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.savebar span{flex:1;font-weight:500;font-size:15px}
+.savebar .btn{background:#fff;color:#111}
+.savebar .btn.ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4)}
+.cd-add{display:flex;gap:8px}.cd-add input{flex:1}
+.cd-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.cd{display:inline-flex;align-items:center;gap:6px;background:var(--acs);border-radius:999px;padding:3px 3px 3px 12px;font-size:14px;font-weight:500}
+.cd .x{min-height:32px;min-width:32px}
+.pnl .tk input,.pnl .tk select{background:var(--cd)}
+@media(max-width:600px){.pnl .tabs{top:64px}}

@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
 </head>
-<body>
+<body class="pnl">
 <header class="top">
   <a class="brand" href="/"><img src="/logo-w.png" alt="The Hair Lounge"></a>
   <div class="views"><button class="btn sm" id="out" hidden style="background:#fff;color:#111">Çıkış</button></div>
@@ -51,6 +51,24 @@
     </div>
   </section>
   <section id="t-ciro" hidden>
+    <div class="box day" id="dayBox"></div>
+    <div class="grid2" style="margin:24px 0">
+      <div class="box" id="hafta"></div>
+      <div class="box"><h3>Gider ekle</h3>
+        <form id="exF" class="exf">
+          <div class="grid2" style="gap:0 12px">
+            <div><label for="exA">Tutar (₺)</label><input id="exA" inputmode="numeric" placeholder="Örn. 1.500" required autocomplete="off"></div>
+            <div><label for="exC">Kategori</label><select id="exC"><option>Malzeme</option><option>Kira</option><option>Fatura</option><option>Maaş ve prim</option><option>Mutfak</option><option>Diğer</option></select></div>
+            <div><label for="exN">Açıklama (isteğe bağlı)</label><input id="exN" maxlength="200" placeholder="Örn. şampuan, elektrik" autocomplete="off"></div>
+            <div><label for="exD">Tarih</label><input id="exD" type="date" required></div>
+          </div>
+          <div class="paybar" style="margin-top:12px"><button class="btn" type="submit" data-exp="Nakit">Ekle · Nakit</button><button class="btn" type="submit" data-exp="Kart">Ekle · Kart</button></div>
+          <p class="note" id="exMsg">Kasadan ödenenler için "Nakit", kartla ödenenler için "Kart".</p>
+        </form>
+        <h3 style="margin-top:18px;font-size:18px">Bu haftanın giderleri</h3><div id="exList"></div>
+      </div>
+    </div>
+    <h3 style="margin:0 0 12px">Ciro raporu</h3>
     <div class="seg" id="period"></div>
     <div class="kpis" id="salonKpi"></div>
     <div class="grid2">
@@ -67,7 +85,8 @@
     </div>
     <div id="mDet"></div>
   </section>
-  <section id="t-ayar" hidden><div id="ayar" class="grid2"></div><p class="note" id="saveMsg" style="margin-top:12px"></p></section>
+  <section id="t-ayar" hidden><div id="ayar" class="grid2"></div><p class="note" id="saveMsg" style="margin-top:12px"></p>
+    <div class="savebar" id="saveBar" hidden><span id="saveCnt"></span><button class="btn ghost sm" type="button" id="undoAll">Vazgeç</button><button class="btn" type="button" id="saveAll">Kaydet</button></div></section>
 </template>
 <script type="module" src="/src/admin.js"></script>
 </body>

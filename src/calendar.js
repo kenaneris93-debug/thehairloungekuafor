@@ -91,6 +91,8 @@ export function calendar(host, opt) {
         <div><label for="aD">Gün</label><input id="aD" type="date" required value="${esc(v.day || ds(st.cur))}"></div>
         <div><label for="aT">Saat</label><input id="aT" type="time" step="300" required value="${esc(hm(v.at) || '10:00')}"></div>
       </div>
+      <label for="aNote">Müşteri notu <span class="note">(telefona bağlı, her ziyarette görünür)</span></label>
+      <input id="aNote" maxlength="500" placeholder="Örn. yanlar 0 numara, sakal kısa" autocomplete="off">
       <label class="chk" for="aC" style="margin-top:12px"><input type="checkbox" id="aC" ${v.consent ? 'checked' : ''}><span>Müşteri memnuniyet ve yorum mesajı almayı kabul etti.</span></label>
       <div class="btns" style="margin-top:14px">
         <button class="btn" type="submit">Kaydet</button>
@@ -106,6 +108,17 @@ export function calendar(host, opt) {
       if (!x && c.last_service_id && services.some(s => s.id === c.last_service_id)) $('aS').value = c.last_service_id;
       if (!x && !opt.myStaff && c.last_staff_id && staff.some(s => s.id === c.last_staff_id) && !st.slotStaff) $('aB').value = c.last_staff_id;
     } });
+    // Müşteri notu: telefon girilince yüklenir
+    let noteFor = null;
+    const loadNote = async () => {
+      const ph = $('aP')?.value.trim() || '';
+      if (ph.replace(/\D/g, '').length < 10 || ph === noteFor) return;
+      noteFor = ph;
+      try { const n = await must(sb.rpc('get_note', { p_phone: ph })); if ($('aNote') && noteFor === ph) { $('aNote').value = n || ''; $('aNote').dataset.orig = n || ''; } } catch { /* yoksay */ }
+    };
+    $('aP').addEventListener('change', loadNote); $('aP').addEventListener('blur', loadNote);
+    $('aN').addEventListener('change', () => setTimeout(loadNote, 50));
+    loadNote();
     $('aN').focus();
   }
 
@@ -197,6 +210,8 @@ export function calendar(host, opt) {
     if (p.p_phone && p.p_phone.replace(/\D/g, '').length < 10) { $('aErr').textContent = 'Telefon numarası eksik görünüyor (boş da bırakabilirsiniz).'; return; }
     try {
       const newId = await must(sb.rpc('save_appointment', p));
+      const nt = $('aNote').value.trim();
+      if (p.p_phone && nt !== ($('aNote').dataset.orig || '')) { try { await must(sb.rpc('save_note', { p_phone: p.p_phone, p_note: nt })); } catch { /* not kaydedilemezse randevu yine kaydedilir */ } }
       const sv = opt.ctx().services.find(s => s.id === p.p_service);
       const saved = { id: newId || x?.id, customer_name: p.p_name, phone: p.p_phone, day: p.p_day, at: p.p_at, service_name: sv?.name || '', staff_id: p.p_staff };
       tell(x ? `${p.p_name} randevusu güncellendi.` : `${p.p_name} randevusu takvime eklendi.`, saved, msgOk(saved));

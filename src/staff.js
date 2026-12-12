@@ -1,5 +1,6 @@
 import { sb, configured, $, tl, num, esc, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar } from './lib.js';
 import { calendar } from './calendar.js';
+import './panel.css';
 
 const root = $('root');
 let me = null, services = [], tickets = [], appts = [], picked = [], fromAppt = null, settings = null, staffAll = [], cal = null;

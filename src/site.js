@@ -31,7 +31,7 @@ function clash(st, date, t, dur) {
 
 function slots(date, svcId, stId) {
   const d = pd(date), h = (S.settings.hours || [])[wd(d)];
-  if (!h || !h.open) return [];
+  if (!h || !h.open || (S.settings.closed_days || []).includes(date)) return [];
   const sv = S.services.find(s => s.id === svcId); if (!sv) return [];
   const now = new Date(), today = date === ds(now), nowM = now.getHours() * 60 + now.getMinutes();
   const res = new Map();
@@ -89,10 +89,11 @@ function renderSvcs() {
 function openNow() {
   const h = (S.settings.hours || []), now = new Date(), i = wd(now), m = now.getHours() * 60 + now.getMinutes(), d = h[i];
   const el = $('openNow'); el.hidden = false;
-  if (d && d.open && m >= toM(d.s) && m < toM(d.e)) { el.className = 'open'; el.textContent = `Şu an açık · ${d.e}'e kadar`; return; }
+  const off = k => (S.settings.closed_days || []).includes(ds(new Date(now.getFullYear(), now.getMonth(), now.getDate() + k)));
+  if (d && d.open && !off(0) && m >= toM(d.s) && m < toM(d.e)) { el.className = 'open'; el.textContent = `Şu an açık · ${d.e}'e kadar`; return; }
   for (let k = 0; k < 7; k++) {
     const j = (i + k) % 7, x = h[j];
-    if (!x || !x.open || (k === 0 && m >= toM(x.s))) continue;
+    if (!x || !x.open || off(k) || (k === 0 && m >= toM(x.s))) continue;
     el.className = 'open closed'; el.textContent = `Şu an kapalı · ${k === 0 ? 'bugün' : k === 1 ? 'yarın' : DAYS[j]} ${x.s}'de açılır`; return;
   }
   el.hidden = true;
@@ -169,7 +170,11 @@ $('bookF').addEventListener('submit', async e => {
   renderBook();
 });
 
-const kv = () => { if (location.hash === '#kvkk') { $('kvkkD').open = true; $('kvkk').scrollIntoView(); } };
+const kv = () => {
+  if (location.hash === '#kvkk') { $('kvkkD').open = true; $('kvkk').scrollIntoView(); }
+  // Instagram ve diğer linkler: thehairloungekuafor.com/#randevu doğrudan randevu panelini açar
+  if (location.hash === '#randevu') openBook();
+};
 window.addEventListener('hashchange', kv);
 
 (async () => {
