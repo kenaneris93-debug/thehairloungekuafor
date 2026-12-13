@@ -1,4 +1,4 @@
-import { sb, configured, $, DAYS, tl, num, esc, hm, toM, ds, pd, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar, phoneKey, debtTag } from './lib.js';
+import { sb, configured, $, DAYS, tl, num, esc, hm, toM, ds, pd, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar, phoneKey, debtTag, hitap } from './lib.js';
 import { calendar } from './calendar.js';
 import './panel.css';
 
@@ -11,10 +11,10 @@ const addD = (s, n) => { const x = pd(s); x.setDate(x.getDate() + n); return ds(
 let wk = monday(new Date());
 
 const stName = id => (D.staff.find(s => s.id === id) || { name: '?' }).name;
-const msgFor = t => (D.settings.msg_tpl || '').replace('{ad}', first(t.customer_name)).replace('{link}', D.settings.review_link || '');
-const okMsg = a => `Merhaba ${first(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} için ${a.service_name} randevunuz onaylandı (berber: ${stName(a.staff_id)}). The Hair Lounge, ${D.settings.addr}`;
-const cxMsg = a => `Merhaba ${first(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} randevunuz iptal edilmiştir. Yeni bir saat için bize yazabilirsiniz. The Hair Lounge`;
-const noMsg = a => `Merhaba ${first(a.customer_name)}, maalesef ${fmtD(a.day)} saat ${hm(a.at)} için randevu talebinizi karşılayamıyoruz. Başka bir saat için bize yazabilirsiniz. The Hair Lounge`;
+const msgFor = t => (D.settings.msg_tpl || '').replace('{ad}', hitap(t.customer_name)).replace('{link}', D.settings.review_link || '');
+const okMsg = a => `Merhaba ${hitap(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} için ${a.service_name} randevunuz onaylandı (berber: ${stName(a.staff_id)}). The Hair Lounge, ${D.settings.addr}`;
+const cxMsg = a => `Merhaba ${hitap(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} randevunuz iptal edilmiştir. Yeni bir saat için bize yazabilirsiniz. The Hair Lounge`;
+const noMsg = a => `Merhaba ${hitap(a.customer_name)}, maalesef ${fmtD(a.day)} saat ${hm(a.at)} için randevu talebinizi karşılayamıyoruz. Başka bir saat için bize yazabilirsiniz. The Hair Lounge`;
 const closedFlash = (t, pay) => {
   const title = pay === 'Borç' ? `${t.customer_name} adisyonu borç olarak yazıldı (${tl(sum(t))}).` : `${t.customer_name} adisyonu kapandı (${tl(sum(t))}, ${pay}).`;
   return t.consent && t.phone ? { title, text: msgFor(t), phone: t.phone } : { title, note: t.phone ? 'Müşterinin mesaj izni yok; memnuniyet mesajı gönderilmeyecek.' : 'Telefon girilmedi; memnuniyet mesajı gönderilemez.' };
@@ -84,7 +84,7 @@ async function showCustomer(key) {
   const c = custs.find(x => x.key === key);
   try {
     const [H, note] = await Promise.all([must(sb.rpc('customer_history', { p_key: key })), must(sb.rpc('get_note', { p_phone: c.phone }))]);
-    $('mDet').innerHTML = `<div class="box"><div class="ptitle" style="margin:0 0 8px"><h3 style="margin:0">${esc(c.name)}</h3><a class="btn sm" style="background:#1c9e4f;color:#fff" href="${wa(c.phone, `Merhaba ${first(c.name)}, `)}" target="_blank" rel="noopener">WhatsApp</a></div>
+    $('mDet').innerHTML = `<div class="box"><div class="ptitle" style="margin:0 0 8px"><h3 style="margin:0">${esc(c.name)}</h3><a class="btn sm" style="background:#1c9e4f;color:#fff" href="${wa(c.phone, `Merhaba ${hitap(c.name)}, `)}" target="_blank" rel="noopener">WhatsApp</a></div>
       <label for="mNote" style="margin-top:0">Müşteri notu <span class="note">(berberler de görür; örn. "yanlar 0 numara, sakal kısa")</span></label>
       <div class="cd-add" style="margin-bottom:12px"><input id="mNote" maxlength="500" value="${esc(note || '')}" placeholder="Not yok"><button class="btn sm" id="mNoteSave" type="button">Kaydet</button></div>
       ${D.debt?.has(key) ? `<p class="warn" style="margin:0 0 8px">Ödenmemiş borç: ${tl(D.debt.get(key))} · Tahsilat için üstteki Borç defterini kullanın.</p>` : ''}<p class="note" style="margin:0 0 12px">${esc(c.phone)} · ${c.visits} geliş · toplam ${tl(c.total)}${c.visits ? ` · ortalama ${tl(Math.round(c.total / c.visits))}` : ''}</p>

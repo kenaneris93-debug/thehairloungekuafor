@@ -25,6 +25,8 @@ export const wa = (p, t) => 'https://wa.me/' + waNum(p) + '?text=' + encodeURICo
 export const pr = s => s.price_max ? tl(s.price).replace(' ₺', '') + ' – ' + tl(s.price_max) : tl(s.price);
 export const phoneKey = p => String(p || '').replace(/\D/g, '').slice(-10) || null;
 export const debtTag = (debt, tl) => debt === undefined ? '' : `<span class="debt">Borç${debt ? ' ' + tl(debt) : ''}</span>`;
+// Müşteriye hitap: ilk isim, baş harfi büyük + "Bey" (ör. "ali veli" → "Ali Bey")
+export const hitap = n => { const f = String(n || '').trim().split(/\s+/)[0].toLocaleLowerCase('tr-TR'); return f ? f.charAt(0).toLocaleUpperCase('tr-TR') + f.slice(1) + ' Bey' : ''; };
 export const first = n => String(n || '').trim().split(' ')[0];
 export const sum = t => (t.ticket_items || []).reduce((a, b) => a + b.price, 0);
 

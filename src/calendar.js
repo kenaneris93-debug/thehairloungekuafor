@@ -1,5 +1,5 @@
 // Günlük / haftalık randevu takvimi. Yönetim ve çalışan panelinde ortak kullanılır.
-import { sb, $, num, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, errText, must, suggest, phoneKey, debtTag, tl } from './lib.js';
+import { sb, $, num, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, errText, must, suggest, phoneKey, debtTag, tl, hitap } from './lib.js';
 
 const PX = 1.3;           // dakika başına piksel
 const SNAP = 15;          // boş alana tıklayınca saat 15 dakikaya yuvarlanır
@@ -163,8 +163,8 @@ export function calendar(host, opt) {
     $('coP').focus(); $('coP').select();
   }
 
-  const msgOk = x => `Merhaba ${first(x.customer_name)}, ${fmtD(x.day)} saat ${hm(x.at)} için ${x.service_name} randevunuz oluşturuldu (berber: ${name(x.staff_id)}). The Hair Lounge, ${opt.ctx().settings.addr}`;
-  const msgCancel = x => `Merhaba ${first(x.customer_name)}, ${fmtD(x.day)} saat ${hm(x.at)} randevunuz iptal edilmiştir. Yeni bir saat için bize yazabilirsiniz. The Hair Lounge`;
+  const msgOk = x => `Merhaba ${hitap(x.customer_name)}, ${fmtD(x.day)} saat ${hm(x.at)} için ${x.service_name} randevunuz oluşturuldu (berber: ${name(x.staff_id)}). The Hair Lounge, ${opt.ctx().settings.addr}`;
+  const msgCancel = x => `Merhaba ${hitap(x.customer_name)}, ${fmtD(x.day)} saat ${hm(x.at)} randevunuz iptal edilmiştir. Yeni bir saat için bize yazabilirsiniz. The Hair Lounge`;
   const tell = (title, x, text, kind = 'ok') => opt.notify(x.phone ? { title, text, phone: x.phone, id: x.id, kind } : { title, note: 'Telefon numarası olmadığı için mesaj hazırlanmadı.' });
 
   async function reload() {
