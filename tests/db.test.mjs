@@ -292,6 +292,37 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok(!!c.cancelled_at && c.cancelled_by === MERT, 'İptal zamanı ve iptal eden kaydedilir');
 }
 
+// Borç
+{
+  const me = (await as('authenticated', MERT, `select my_staff_id() id`)).rows[0].id;
+  const items = JSON.stringify([{ service_id: svc }]);
+  const t1 = (await as('authenticated', MERT, `select open_ticket('Borçlu Bey','0532 888 77 66',false,$1) id`, [items])).rows[0].id;
+  ok(!!(await fails_('authenticated', MERT, `select close_ticket($1,'Borç','[]')`, [t1])), 'Personel borç yazamaz');
+  await as('authenticated', ADMIN, `select close_ticket($1,'Borç','[]')`, [t1]);
+  const t2 = (await as('authenticated', MERT, `select open_ticket('Borçlu Bey','0532 888 77 66',false,$1) id`, [items])).rows[0].id;
+  await as('authenticated', ADMIN, `select close_ticket($1,'Borç','[]')`, [t2]);
+  const t3 = (await as('authenticated', MERT, `select open_ticket('Telefonsuz','',false,$1) id`, [items])).rows[0].id;
+  ok(!!(await fails_('authenticated', ADMIN, `select close_ticket($1,'Borç','[]')`, [t3])), 'Telefonsuz müşteriye borç yazılmaz');
+  await as('authenticated', ADMIN, `select close_ticket($1,'Nakit','[]')`, [t3]);
+  const price = (await db.query(`select price from services where id=$1`, [svc])).rows[0].price;
+  const L = (await as('authenticated', ADMIN, `select * from debt_list() where key='5328887766'`)).rows[0];
+  ok(L && L.debt === 2 * price && L.tickets === 2, 'Borç listesinde toplam ve adisyon sayısı');
+  const k = (await as('authenticated', MERT, `select * from debt_keys() where key='5328887766'`)).rows[0];
+  ok(k && k.debt === null, 'Personel borçluyu görür, tutarı görmez');
+  ok(!!(await fails_('anon', null, `select * from debt_keys()`)), 'Ziyaretçi borçluları göremez');
+  const today = (await db.query(`select salon_today()::text d`)).rows[0].d;
+  const before = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  ok(before.debt >= 2 * price && before.total - before.cash - before.card === before.debt, 'Borç ciroda sayılır, kasada sayılmaz');
+  ok(!!(await fails_('authenticated', ADMIN, `select pay_debt('5328887766',$1,'Nakit')`, [2 * price + 1])), 'Borçtan fazla tahsilat olmaz');
+  ok(!!(await fails_('authenticated', MERT, `select pay_debt('5328887766',100,'Nakit')`)), 'Personel tahsilat yapamaz');
+  ok(!!(await fails_('authenticated', ADMIN, `select forget_customer('5328887766')`)), 'Borçlu müşteri silinemez');
+  await as('authenticated', ADMIN, `select pay_debt('5328887766',$1,'Nakit')`, [price]);
+  const mid = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  ok(mid.cash === before.cash + price && mid.debt_in === price, 'Tahsilat o günün nakit kasasına girer');
+  await as('authenticated', ADMIN, `select pay_debt('5328887766',$1,'Kart')`, [price]);
+  ok((await as('authenticated', ADMIN, `select * from debt_list() where key='5328887766'`)).rows.length === 0, 'Borç bitince listeden çıkar');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

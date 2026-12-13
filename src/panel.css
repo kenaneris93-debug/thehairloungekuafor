@@ -91,3 +91,11 @@
 .fabs{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:40;display:flex;gap:8px}
 .fabs .fab{position:static}
 .fab.alt{background:var(--cd);color:var(--ink);border:1px solid var(--line)}
+
+.debt{display:inline-block;background:#c8202f;color:#fff;border-radius:6px;padding:0 6px;font-size:12px;font-weight:700;line-height:18px;vertical-align:middle;margin-left:6px;white-space:nowrap}
+.ev .debt{font-size:10px;line-height:15px;padding:0 4px;margin-left:4px}
+.dbt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}
+.dbt:first-child{border-top:0}
+.dbt .dpay{display:flex;gap:6px;align-items:center}
+.dbt .dpay input{width:110px;margin:0}
+.btn.borc{background:#c8202f;color:#fff;border-color:#c8202f}

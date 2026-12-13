@@ -821,3 +821,208 @@ end $$;
 
 revoke execute on function public.customer_list(text) from public, anon;
 grant execute on function public.customer_list(text) to authenticated;
+
+-- ---------- Borç (müşteri sonra öder) ----------
+-- Adisyon "Borç" ile kapatılır: ciroya ve berbere o gün yazılır, kasaya girmez.
+-- Müşteri ödediğinde debt_payments'a Nakit/Kart tahsilat yazılır; o günün kasasına girer.
+alter table public.tickets drop constraint if exists tickets_pay_check;
+alter table public.tickets add constraint tickets_pay_check check (pay in ('Kart','Nakit','Borç'));
+
+create table if not exists public.debt_payments (
+  id uuid primary key default gen_random_uuid(),
+  key text not null,
+  amount int not null check (amount > 0),
+  pay text not null check (pay in ('Nakit','Kart')),
+  paid_at timestamptz not null default now(),
+  paid_by uuid default auth.uid()
+);
+alter table public.debt_payments enable row level security;
+drop policy if exists debt_payments_admin on public.debt_payments;
+create policy debt_payments_admin on public.debt_payments for select using (is_admin());
+
+create or replace function public.debt_payments_lock() returns trigger language plpgsql as $$
+begin
+  if day_closed((new.paid_at at time zone 'Europe/Istanbul')::date) then
+    raise exception 'Bugün kapatıldı; tahsilat için önce günü yeniden açın'; end if;
+  return new;
+end $$;
+drop trigger if exists debt_payments_lock on public.debt_payments;
+create trigger debt_payments_lock before insert on public.debt_payments for each row execute function public.debt_payments_lock();
+
+-- Borç adisyonunda telefon zorunlu (borç telefona bağlanır)
+create or replace function public.tickets_debt_phone() returns trigger language plpgsql as $$
+begin
+  if new.pay = 'Borç' and phone_key(new.phone) is null then
+    raise exception 'Borç yazmak için müşterinin telefon numarası gerekli'; end if;
+  return new;
+end $$;
+drop trigger if exists tickets_debt_phone on public.tickets;
+create trigger tickets_debt_phone before insert or update of pay on public.tickets for each row execute function public.tickets_debt_phone();
+
+-- Kalan borçlar (telefon anahtarına göre)
+create schema if not exists private;
+create or replace function private.debt_balances() returns table(key text, name text, phone text, debt int, tickets int, since timestamptz)
+language sql stable security definer set search_path = public as $$
+  with b as (
+    select phone_key(t.phone) k, t.customer_name nm, t.phone ph, t.closed_at ts,
+           (select coalesce(sum(i.price), 0) from ticket_items i where i.ticket_id = t.id)::int amt
+      from tickets t where t.status = 'closed' and t.pay = 'Borç'
+  ), g as (
+    select k, (array_agg(nm order by ts desc))[1] nm, (array_agg(ph order by ts desc))[1] ph,
+           sum(amt)::int given, count(*)::int n, min(ts) first_ts from b where k is not null group by k
+  ), p as (select key k, sum(amount)::int paid from debt_payments group by key)
+  select g.k, g.nm, g.ph, g.given - coalesce(p.paid, 0), g.n, g.first_ts
+    from g left join p on p.k = g.k where g.given - coalesce(p.paid, 0) > 0
+$$;
+revoke all on function private.debt_balances() from public, anon, authenticated;
+
+-- Yönetim: borçlu listesi
+create or replace function public.debt_list() returns table(key text, name text, phone text, debt int, tickets int, since timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query select * from private.debt_balances() order by 6;
+end $$;
+
+-- Kırmızı işaret için: borçlu müşterilerin anahtarları (tutar yalnızca yönetime)
+create or replace function public.debt_keys() returns table(key text, debt int)
+language plpgsql stable security definer set search_path = public as $$
+declare adm boolean := is_admin();
+begin
+  if not adm and my_staff_id() is null then raise exception 'Yetki yok'; end if;
+  return query select b.key, case when adm then b.debt end from private.debt_balances() b;
+end $$;
+
+-- Yönetim: borç tahsil et (tamamı ya da bir kısmı)
+create or replace function public.pay_debt(p_key text, p_amount int, p_pay text) returns int
+language plpgsql security definer set search_path = public as $$
+declare bal int;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_pay not in ('Nakit','Kart') then raise exception 'Ödeme şekli geçersiz'; end if;
+  select debt into bal from private.debt_balances() where key = p_key;
+  if bal is null then raise exception 'Bu müşterinin borcu yok'; end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'Tutar girin'; end if;
+  if p_amount > bal then raise exception 'Tutar borçtan fazla (borç %)', bal; end if;
+  insert into debt_payments(key, amount, pay) values (p_key, p_amount, p_pay);
+  return bal - p_amount;
+end $$;
+
+-- Adisyon kapatma ve randevudan kapatma Borç'u da kabul eder
+create or replace function public.close_ticket(p_id uuid, p_pay text, p_prices jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare x jsonb;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_pay not in ('Kart','Nakit','Borç') then raise exception 'Ödeme şekli geçersiz'; end if;
+  perform 1 from tickets where id = p_id and status = 'open' for update;
+  if not found then raise exception 'Açık adisyon bulunamadı'; end if;
+  for x in select * from jsonb_array_elements(coalesce(p_prices, '[]'::jsonb)) loop
+    update ticket_items set price = greatest(0, (x->>'price')::int)
+      where id = (x->>'id')::uuid and ticket_id = p_id;
+  end loop;
+  update tickets set status = 'closed', pay = p_pay, closed_at = now(), closed_by = auth.uid() where id = p_id;
+end $$;
+
+create or replace function public.checkout_appointment(p_id uuid, p_pay text, p_price int) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare a appointments; lp int; tid uuid;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_pay not in ('Kart','Nakit','Borç') then raise exception 'Ödeme şekli geçersiz'; end if;
+  if p_price is null or p_price < 0 then raise exception 'Fiyat geçersiz'; end if;
+  select * into a from appointments where id = p_id for update;
+  if not found or a.status <> 'approved' then raise exception 'Onaylı randevu bulunamadı'; end if;
+  if a.staff_id is null then raise exception 'Randevunun berberi yok'; end if;
+  if exists (select 1 from tickets where appointment_id = p_id) then raise exception 'Bu randevunun adisyonu zaten var'; end if;
+  select price into lp from services where id = a.service_id;
+  insert into tickets(staff_id, appointment_id, customer_name, phone, consent, status, pay, closed_at, closed_by)
+    values (a.staff_id, a.id, a.customer_name, a.phone, a.consent, 'closed', p_pay, now(), auth.uid())
+    returning id into tid;
+  insert into ticket_items(ticket_id, service_name, list_price, price) values (tid, a.service_name, coalesce(lp, p_price), p_price);
+  return tid;
+end $$;
+
+-- Ciro raporuna borç sütunu (dönüş tipi değiştiği için önce silinir)
+drop function if exists public.revenue_report(timestamptz, timestamptz);
+create or replace function public.revenue_report(p_from timestamptz, p_to timestamptz default now() + interval '1 day')
+returns table(staff_id uuid, tickets int, total int, card int, list_total int, debt int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    select t.staff_id, count(distinct t.id)::int,
+      coalesce(sum(i.price), 0)::int,
+      coalesce(sum(i.price) filter (where t.pay = 'Kart'), 0)::int,
+      coalesce(sum(i.list_price), 0)::int,
+      coalesce(sum(i.price) filter (where t.pay = 'Borç'), 0)::int
+    from tickets t join ticket_items i on i.ticket_id = t.id
+    where t.status = 'closed' and t.closed_at >= p_from and t.closed_at < p_to
+    group by t.staff_id;
+end $$;
+
+-- Dönem raporu: kasa = nakit/kart adisyonlar + borç tahsilatları; borç yazılan ciroda sayılır, kasada sayılmaz
+create or replace function public.period_report(p_from date, p_to date) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare r jsonb; rev jsonb; st jsonb; ex jsonb; cats jsonb; dp jsonb; open_n int; debt_open int;
+  cash int; card int;
+begin
+  if not (is_admin() or coalesce(auth.role(), '') = 'service_role') then raise exception 'Yetki yok'; end if;
+  select jsonb_build_object(
+      'total', coalesce(sum(i.price), 0), 'card', coalesce(sum(i.price) filter (where t.pay = 'Kart'), 0),
+      'cash', coalesce(sum(i.price) filter (where t.pay = 'Nakit'), 0), 'debt', coalesce(sum(i.price) filter (where t.pay = 'Borç'), 0),
+      'list_total', coalesce(sum(i.list_price), 0), 'tickets', count(distinct t.id))
+    into rev
+    from tickets t join ticket_items i on i.ticket_id = t.id
+    where t.status = 'closed' and (t.closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to;
+  select jsonb_build_object('cash', coalesce(sum(amount) filter (where pay = 'Nakit'), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0))
+    into dp from debt_payments where (paid_at at time zone 'Europe/Istanbul')::date between p_from and p_to;
+  select coalesce(jsonb_agg(x order by x.total desc, x.name), '[]') into st from (
+    select s.id, s.name, coalesce(sum(i.price), 0)::int total, count(distinct t.id)::int tickets,
+           coalesce(sum(i.price) filter (where t.pay = 'Kart'), 0)::int card
+    from staff s
+    left join tickets t on t.staff_id = s.id and t.status = 'closed'
+      and (t.closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to
+    left join ticket_items i on i.ticket_id = t.id
+    group by s.id, s.name, s.active
+    having s.active or count(t.id) > 0) x;
+  select jsonb_build_object('total', coalesce(sum(amount), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0))
+    into ex from expenses where day between p_from and p_to;
+  select coalesce(jsonb_agg(jsonb_build_object('category', category, 'total', tot) order by tot desc), '[]') into cats
+    from (select category, sum(amount)::int tot from expenses where day between p_from and p_to group by category) c;
+  select count(*) into open_n from tickets where status = 'open';
+  select coalesce(sum(debt), 0)::int into debt_open from private.debt_balances();
+  cash := (rev->>'cash')::int + (dp->>'cash')::int;
+  card := (rev->>'card')::int + (dp->>'card')::int;
+  r := jsonb_build_object('from', p_from, 'to', p_to,
+    'total', (rev->>'total')::int, 'card', card, 'cash', cash,
+    'debt', (rev->>'debt')::int, 'debt_in', (dp->>'cash')::int + (dp->>'card')::int, 'debt_open', debt_open,
+    'list_total', (rev->>'list_total')::int, 'tickets', (rev->>'tickets')::int, 'staff', st,
+    'exp_total', (ex->>'total')::int, 'exp_card', (ex->>'card')::int, 'exp_cash', (ex->>'total')::int - (ex->>'card')::int,
+    'exp_by_cat', cats, 'net', (rev->>'total')::int - (ex->>'total')::int,
+    'cash_net', cash - ((ex->>'total')::int - (ex->>'card')::int),
+    'open_tickets', open_n);
+  return r;
+end $$;
+
+-- KVKK silme: borcu olan müşteri önce borcunu kapatmalı (aksi halde borç kaybolur)
+create or replace function public.forget_customer(p_key text) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int; m int;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_key is null or length(p_key) < 10 then raise exception 'Geçersiz müşteri'; end if;
+  if exists (select 1 from private.debt_balances() where key = p_key) then
+    raise exception 'Bu müşterinin ödenmemiş borcu var; önce borcu kapatın'; end if;
+  update appointments set status = 'cancelled' where phone_key(phone) = p_key and status in ('pending','approved') and day >= salon_today();
+  update appointments set customer_name = 'Silinmiş müşteri', phone = '', consent = false where phone_key(phone) = p_key;
+  get diagnostics n = row_count;
+  update tickets set customer_name = 'Silinmiş müşteri', phone = '', consent = false where phone_key(phone) = p_key;
+  get diagnostics m = row_count;
+  delete from customer_notes where key = p_key;
+  delete from debt_payments where key = p_key;
+  return n + m;
+end $$;
+
+revoke execute on function public.debt_list(), public.debt_keys(), public.pay_debt(text, int, text), public.revenue_report(timestamptz, timestamptz) from public, anon;
+grant execute on function public.debt_list(), public.debt_keys(), public.pay_debt(text, int, text), public.revenue_report(timestamptz, timestamptz) to authenticated;

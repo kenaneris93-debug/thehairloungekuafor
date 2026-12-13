@@ -1,5 +1,5 @@
 // Günlük / haftalık randevu takvimi. Yönetim ve çalışan panelinde ortak kullanılır.
-import { sb, $, num, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, errText, must, suggest, phoneKey } from './lib.js';
+import { sb, $, num, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, errText, must, suggest, phoneKey, debtTag, tl } from './lib.js';
 
 const PX = 1.3;           // dakika başına piksel
 const SNAP = 15;          // boş alana tıklayınca saat 15 dakikaya yuvarlanır
@@ -34,6 +34,7 @@ export function calendar(host, opt) {
       .gte('day', ds(days[0])).lte('day', ds(days[days.length - 1]))
       .in('status', ['approved', 'pending', 'noshow']).order('at'));
     try { st.ns = new Map((await must(sb.rpc('noshow_counts'))).map(r => [r.key, r.n])); } catch { st.ns = new Map(); }
+    try { st.debt = new Map((await must(sb.rpc('debt_keys'))).map(r => [r.key, r.debt])); } catch { st.debt = new Map(); }
     const ids = st.appts.map(x => x.id);
     st.paid = new Set(ids.length ? (await must(sb.from('tickets').select('appointment_id').in('appointment_id', ids))).map(t => t.appointment_id) : []);
   }
@@ -74,11 +75,12 @@ export function calendar(host, opt) {
             const li = c.lanes.findIndex(l => l.id === x.staff_id), n = c.lanes.length;
             const top = (toM(x.at) - a) * PX, ht = Math.max(x.duration * PX - 2, 18);
             return `<button class="ev ${x.status} ${st.paid.has(x.id) ? 'paid' : ''}" data-ev="${x.id}" style="top:${top}px;height:${ht}px;left:calc(${li / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
-              <b>${esc(hm(x.at))}</b> ${esc(x.customer_name)}<small>${esc(x.service_name)}${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''}${x.status === 'pending' ? ' · onay bekliyor' : ''}${x.status === 'noshow' ? ' · gelmedi' : ''}${st.paid.has(x.id) ? ' · ödendi ✓' : ''}${x.status !== 'noshow' && nsOf(x.phone) ? ` · ⚠ ${nsOf(x.phone)} kez gelmedi` : ''}</small></button>`;
+              <b>${esc(hm(x.at))}</b> ${esc(x.customer_name)}${dbOf(x.phone)}<small>${esc(x.service_name)}${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''}${x.status === 'pending' ? ' · onay bekliyor' : ''}${x.status === 'noshow' ? ' · gelmedi' : ''}${st.paid.has(x.id) ? ' · ödendi ✓' : ''}${x.status !== 'noshow' && nsOf(x.phone) ? ` · ⚠ ${nsOf(x.phone)} kez gelmedi` : ''}</small></button>`;
           }).join('') + '</div>';
       }).join('');
   }
 
+  const dbOf = ph => { const k = phoneKey(ph); return k && st.debt?.has(k) ? debtTag(st.debt.get(k), tl) : ''; };
   const nsOf = ph => st.ns.get(phoneKey(ph)) || 0;
   const nsText = n => n ? `⚠ Bu müşteri daha önce ${n} kez randevusuna gelmedi.` : '';
 
@@ -109,7 +111,7 @@ export function calendar(host, opt) {
         <div><label for="aD">Gün</label><input id="aD" type="date" required value="${esc(v.day || ds(st.cur))}"></div>
         <div><label for="aT">Saat</label><input id="aT" type="time" step="300" required value="${esc(hm(v.at) || '10:00')}"></div>
       </div>
-      <p class="err" id="aWarn" style="margin:10px 0 0">${x ? esc(nsText(nsOf(x.phone))) : ''}</p>
+      <p class="err" id="aWarn" style="margin:10px 0 0">${x ? esc([st.debt?.has(phoneKey(x.phone)) ? 'Bu müşterinin ödenmemiş borcu var.' : '', nsText(nsOf(x.phone))].filter(Boolean).join(' ')) : ''}</p>
       <label for="aNote">Müşteri notu <span class="note">(telefona bağlı, her ziyarette görünür)</span></label>
       <input id="aNote" maxlength="500" placeholder="Örn. yanlar 0 numara, sakal kısa" autocomplete="off">
       <label class="chk" for="aC" style="margin-top:12px"><input type="checkbox" id="aC" ${v.consent ? 'checked' : ''}><span>Müşteri memnuniyet ve yorum mesajı almayı kabul etti.</span></label>
@@ -134,7 +136,7 @@ export function calendar(host, opt) {
       const ph = $('aP')?.value.trim() || '';
       if (ph.replace(/\D/g, '').length < 10 || ph === noteFor) return;
       noteFor = ph;
-      if ($('aWarn')) $('aWarn').textContent = nsText(nsOf(ph));
+      if ($('aWarn')) $('aWarn').textContent = [st.debt?.has(phoneKey(ph)) ? 'Bu müşterinin ödenmemiş borcu var.' : '', nsText(nsOf(ph))].filter(Boolean).join(' ');
       try { const n = await must(sb.rpc('get_note', { p_phone: ph })); if ($('aNote') && noteFor === ph) { $('aNote').value = n || ''; $('aNote').dataset.orig = n || ''; } } catch { /* yoksay */ }
     };
     $('aP').addEventListener('change', loadNote); $('aP').addEventListener('blur', loadNote);
@@ -148,12 +150,12 @@ export function calendar(host, opt) {
     st.edit = x;
     $('cForm').innerHTML = `<div class="box" id="coF" style="margin-bottom:16px">
       <h3>Adisyonu kapat</h3>
-      <p style="margin:0 0 4px"><b>${esc(x.customer_name)}</b> · ${esc(fmtD(x.day))} ${esc(hm(x.at))}</p>
+      <p style="margin:0 0 4px"><b>${esc(x.customer_name)}</b>${dbOf(x.phone)} · ${esc(fmtD(x.day))} ${esc(hm(x.at))}</p>
       <p class="note" style="margin:0 0 12px">${esc(x.service_name)} · Berber: <b>${esc(name(x.staff_id))}</b> (ciro bu berbere yazılır)</p>
       <label for="coP">Tahsil edilen ücret (₺)${sv && sv.price_max ? ` · liste ${pr(sv)}` : ''}</label>
       <input id="coP" type="text" inputmode="numeric" value="${sv ? sv.price : ''}">
       <p class="note" style="margin:14px 0 6px">Ödeme nasıl yapıldı?</p>
-      <div class="paybar"><button class="btn" type="button" data-co="Nakit">Nakit</button><button class="btn" type="button" data-co="Kart">Kart</button></div>
+      <div class="paybar"><button class="btn" type="button" data-co="Nakit">Nakit</button><button class="btn" type="button" data-co="Kart">Kart</button><button class="btn borc" type="button" data-co="Borç">Borç yaz</button></div>
       <div class="btns" style="margin-top:10px"><button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Vazgeç</button></div>
       <p class="err" id="aErr"></p>
     </div>`;

@@ -36,7 +36,9 @@ Deno.serve(async (req) => {
     const ilk = (n: string) => (n || "").split(" ")[0].toLocaleLowerCase("tr-TR").replace(/^./, (c) => c.toLocaleUpperCase("tr-TR"));
     const berber = (r.staff as { name: string; total: number }[]).filter((x) => x.total > 0).map((x) => `${ilk(x.name)} ${tl(x.total)}`).join(", ");
     const body = `Ciro ${tl(r.total)} (nakit ${tl(r.cash)}, kart ${tl(r.card)}) · Gider ${tl(r.exp_total)} · Kalan ${tl(r.net)}` +
-      (berber ? ` · ${berber}` : "") + (r.open_tickets ? ` · ${r.open_tickets} açık adisyon var!` : "");
+      (berber ? ` · ${berber}` : "") +
+      (r.debt || r.debt_in ? ` · Borç yazılan ${tl(r.debt ?? 0)}, tahsil edilen ${tl(r.debt_in ?? 0)}` : "") +
+      (r.debt_open ? ` · Toplam açık borç ${tl(r.debt_open)}` : "") + (r.open_tickets ? ` · ${r.open_tickets} açık adisyon var!` : "");
     for (const u of adminIds) targets.set(u, { title: "Haftalık kapanış", body, url: "/yonetim/#hafta" });
   } else {
     const { data: a } = await sb.from("appointments").select("*").eq("id", id).single();
