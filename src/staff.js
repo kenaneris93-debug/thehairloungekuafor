@@ -126,6 +126,7 @@ async function refresh() {
     },
     changed: async () => { await load(); render(); },
   });
+  $('fab').onclick = () => { cal.add(); setTimeout(() => $('cForm').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); };
   await refresh();
   setInterval(() => { if (!document.hidden && !root.contains(document.activeElement)) refresh(); }, 60000);
   // Uygulamaya geri dönülünce hemen güncelle (telefonda arka plandan dönüş)

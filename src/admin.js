@@ -4,7 +4,7 @@ import './panel.css';
 
 const root = $('root');
 const D = { msgs: [], cancelledSent: [], paid: new Set(), settings: null, services: [], staff: [], pending: [], approved: [], open: [], closed: [], report: [] };
-let tab = 'masa', period = 'ay', flash = null, cal = null, picked = [];
+let tab = 'randevu', period = 'ay', flash = null, cal = null, picked = [];
 // Haftalık kapanış: gösterilen haftanın Pazartesi'si
 const monday = d => { const x = new Date(d); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return ds(x); };
 const addD = (s, n) => { const x = pd(s); x.setDate(x.getDate() + n); return ds(x); };
@@ -107,14 +107,16 @@ function renderTkPrices() {
 }
 
 function render() {
-  const T = [['masa', 'Kasa', D.pending.length], ['ciro', 'Ciro'], ['randevu', 'Randevular', D.msgs.length], ['musteri', 'Müşteriler'], ['ayar', 'Ayarlar']];
+  const T = [['randevu', 'Randevular', D.msgs.length + D.pending.length], ['masa', 'Kasa', D.open.length], ['ciro', 'Ciro'], ['musteri', 'Müşteriler'], ['ayar', 'Ayarlar']];
   $('tabs').innerHTML = T.map(([k, l, n]) => `<button class="chip" data-tab="${k}" aria-pressed="${tab === k}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   for (const [k] of T) $('t-' + k).hidden = tab !== k;
+  $('fab').hidden = tab === 'ayar';
   const f = flash;
   $('flash').innerHTML = !f ? '' : f.text
     ? `<div class="alert"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b><p>${esc(f.text)}</p><a class="btn wa sm" data-wsent ${f.id && f.kind ? `data-wid="${f.id}" data-wkind="${f.kind}"` : ''} href="${esc(wa(f.phone, f.text))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a> <span class="note">Alıcı: ${esc(f.phone)}</span></div>`
     : `<div class="alert" style="border-color:${f.err ? '#c8202f' : 'var(--line)'};background:var(--card)"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b>${f.note ? `<p>${esc(f.note)}</p>` : ''}</div>`;
 
+  $('pendBox').hidden = !D.pending.length;
   $('pend').innerHTML = D.pending.length ? D.pending.map(a => {
     const c = clash(a);
     return `<div class="tk"><header><b>${esc(a.customer_name)}</b><span class="tag">${esc(stName(a.staff_id))}</span></header><p style="margin:6px 0">${esc(fmtD(a.day))} · <b>${esc(hm(a.at))}</b><br><span class="note">${esc(a.service_name)} · ${a.duration} dk · ${esc(a.phone)}${a.consent ? '' : ' · mesaj izni yok'}</span></p>${c ? '<p class="warn">Bu saatte onaylı başka randevu var.</p>' : ''}<div class="row"><button class="btn sm" data-ok="${a.id}" ${c ? 'disabled style="opacity:.5"' : ''}>Onayla</button><button class="btn ghost sm" data-no="${a.id}" style="color:var(--ink)">Reddet</button></div></div>`;
@@ -418,6 +420,10 @@ function bind() {
   $('ayar').addEventListener('input', e => markDirty(e.target));
   $('ayar').addEventListener('change', e => markDirty(e.target));
   $('saveAll').onclick = saveAll;
+  $('fab').onclick = () => {
+    if (tab !== 'randevu') { tab = 'randevu'; render(); cal.render(); }
+    cal.add(); setTimeout(() => $('cForm').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
   $('undoAll').onclick = discardAll;
   $('ayar').addEventListener('click', async e => {
     const dst = e.target.closest('[data-delst]'), dsv = e.target.closest('[data-delsv]'), cdel = e.target.closest('[data-cdel]');

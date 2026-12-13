@@ -15,11 +15,10 @@ export function calendar(host, opt) {
       <div class="calnav"><button class="x" id="cPrev" aria-label="Önceki">‹</button><button class="chip" id="cToday">Bugün</button><button class="x" id="cNext" aria-label="Sonraki">›</button></div>
       <b id="cTitle"></b>
       <select id="cWho" aria-label="Berber" ${opt.myStaff ? 'hidden' : ''}></select>
-      <button class="btn sm" id="cAdd">+ Randevu ekle</button>
     </div>
     <div id="cForm"></div>
     <div class="scroll"><div class="cal" id="cGrid"></div></div>
-    <p class="note">Boş bir saate dokunarak randevu ekleyin; bir randevuya dokunarak düzenleyin veya silin. Kesikli çerçeveli olanlar onay bekleyen taleplerdir.</p>`;
+    <p class="note">Boş bir saate dokunarak ya da sağ alttaki <b>+ Randevu</b> düğmesiyle randevu ekleyin; bir randevuya dokunarak düzenleyin veya silin. Kesikli çerçeveli olanlar onay bekleyen taleplerdir.</p>`;
 
   const range = () => {
     if (st.view === 'gun') return [new Date(st.cur)];
@@ -67,7 +66,9 @@ export function calendar(host, opt) {
         const k = ds(c.day), h = settings.hours[wd(c.day)];
         const off = !h || !h.open;
         const evs = st.appts.filter(x => x.day === k && c.lanes.some(l => l.id === x.staff_id));
-        return `<div class="cc ${off ? 'off' : ''}" style="height:${H}px;background-size:100% ${30 * PX}px" data-day="${k}" data-lanes="${c.lanes.map(l => l.id).join(',')}">` +
+        const nw = new Date(), nm = nw.getHours() * 60 + nw.getMinutes();
+        const nowLine = k === today && nm >= a && nm <= b ? `<i class="nowl" style="top:${(nm - a) * PX}px" aria-hidden="true"></i>` : '';
+        return `<div class="cc ${off ? 'off' : ''}" style="height:${H}px;background-size:100% ${30 * PX}px" data-day="${k}" data-lanes="${c.lanes.map(l => l.id).join(',')}">` + nowLine +
           evs.map(x => {
             const li = c.lanes.findIndex(l => l.id === x.staff_id), n = c.lanes.length;
             const top = (toM(x.at) - a) * PX, ht = Math.max(x.duration * PX - 2, 18);
@@ -157,7 +158,6 @@ export function calendar(host, opt) {
       st.cur.setDate(st.cur.getDate() + (t.closest('#cNext') ? 1 : -1) * (st.view === 'gun' ? 1 : 7)); return reload();
     }
     if (t.closest('#cToday')) { st.cur = new Date(); st.cur.setHours(0, 0, 0, 0); return reload(); }
-    if (t.closest('#cAdd')) return openForm(null);
     if (t.closest('#aX')) { $('cForm').innerHTML = ''; st.edit = null; return; }
     const ev = t.closest('[data-ev]');
     if (ev) return openForm(st.appts.find(x => x.id === ev.dataset.ev));
@@ -222,5 +222,11 @@ export function calendar(host, opt) {
     reload();
   });
 
-  return { reload, render, checkout, isPaid: id => st.paid.has(id) };
+  // Köşedeki "+ Randevu" düğmesi: bugünün bir sonraki yarım saatiyle yeni randevu formu
+  function add() {
+    openForm(null);
+    const n = new Date(), m = Math.ceil((n.getHours() * 60 + n.getMinutes() + 1) / 30) * 30;
+    if (m < 24 * 60) { $('aD').value = ds(n); $('aT').value = fromM(m); }
+  }
+  return { reload, render, checkout, add, isPaid: id => st.paid.has(id) };
 }

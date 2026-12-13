@@ -63,3 +63,12 @@
 .cd .x{min-height:32px;min-width:32px}
 .pnl .tk input,.pnl .tk select{background:var(--cd)}
 @media(max-width:600px){.pnl .tabs{top:64px}}
+
+/* Köşedeki "+ Randevu" düğmesi */
+.fab{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:40;min-height:52px;padding:0 20px;border:0;border-radius:999px;background:var(--ac);color:#fff;font:600 16px Jost,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer}
+.fab:active{transform:scale(.97)}
+.pnl .pane{padding-bottom:96px}
+/* Takvim: şu anki saat çizgisi, boş saate dokunma ipucu */
+.nowl{position:absolute;left:0;right:0;height:2px;background:#c8202f;z-index:1;pointer-events:none}
+.nowl::before{content:"";position:absolute;left:-4px;top:-4px;width:10px;height:10px;border-radius:50%;background:#c8202f}
+@media(hover:hover){.cc:hover{background-color:light-dark(#faf6ee,#1f1b14)}}
