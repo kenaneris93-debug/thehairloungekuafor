@@ -63,7 +63,7 @@ function bind() {
     $('cName').value = a.customer_name; $('cPhone').value = a.phone; $('cMk').checked = !!a.consent;
     const s = services.find(x => x.id === a.service_id);
     if (s && !picked.some(x => x.id === s.id)) picked.push({ id: s.id, p: s.price });
-    render(); $('newTk').scrollIntoView({ behavior: 'smooth' });
+    render(); $('tkBox').hidden = false; $('tkBox').scrollIntoView({ behavior: 'smooth' });
   });
   suggest({ name: $('cName'), phone: $('cPhone'), consent: $('cMk') });
   let busy = false;
@@ -88,6 +88,7 @@ function bind() {
     picked = []; fromAppt = null; $('cName').value = ''; $('cPhone').value = ''; $('cMk').checked = false;
     $('formMsg').textContent = 'Adisyon açıldı. Kapatma yönetimde.';
     await refresh();
+    setTimeout(() => { $('tkBox').hidden = true; $('formMsg').textContent = 'Adisyonu yalnızca yönetim kapatabilir.'; }, 1500);
   });
 }
 
@@ -126,6 +127,8 @@ async function refresh() {
     },
     changed: async () => { await load(); render(); },
   });
+  $('fabTk').onclick = () => { $('tkBox').hidden = false; $('tkBox').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  $('tkClose').onclick = () => { $('tkBox').hidden = true; };
   $('fab').onclick = () => { cal.add(); setTimeout(() => $('cForm').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); };
   await refresh();
   setInterval(() => { if (!document.hidden && !root.contains(document.activeElement)) refresh(); }, 60000);

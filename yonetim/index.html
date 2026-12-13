@@ -25,30 +25,6 @@
   <div id="pushHost"></div>
   <div class="tabs" id="tabs"></div>
   <div id="flash"></div>
-  <section id="t-masa">
-    <div class="grid2">
-      <div class="box"><h3>Açık adisyonlar</h3><div id="allOpen"></div></div>
-    <div class="box"><h3>Adisyon aç</h3>
-      <form id="aTk">
-        <div class="grid2" style="gap:0 16px">
-          <div><label for="tB">Berber</label><select id="tB" required></select></div>
-          <div><label for="tN">Müşteri adı</label><input id="tN" required autocomplete="off"></div>
-          <div><label for="tP">Telefon (WhatsApp)</label><input id="tP" inputmode="tel" placeholder="05xx xxx xx xx"></div>
-          <div><label class="chk" for="tC" style="margin-top:30px"><input type="checkbox" id="tC"><span>Memnuniyet ve yorum mesajı almayı kabul etti.</span></label></div>
-        </div>
-        <label>Hizmetler</label><div class="chips svg2" id="tPick"></div>
-        <div id="tPr"></div>
-        <div class="tot"><span>Toplam</span><span class="price" id="tTot">0 ₺</span></div>
-        <div class="paybar">
-          <button class="btn ghost" type="submit">Adisyonu aç (sonra kapat)</button>
-          <button class="btn" type="button" data-oc="Nakit">Aç ve kapat · Nakit</button>
-          <button class="btn" type="button" data-oc="Kart">Aç ve kapat · Kart</button>
-        </div>
-        <p class="note" id="tMsg">Müşteri hemen ödüyorsa "Aç ve kapat" düğmelerini kullanın; ciroya o anda işlenir.</p>
-      </form>
-    </div>
-    </div>
-  </section>
   <section id="t-ciro" hidden>
     <div class="box day" id="dayBox"></div>
     <div class="grid2" style="margin:24px 0">
@@ -75,7 +51,25 @@
       <div class="box"><h3>Son kapanan adisyonlar</h3><div class="scroll"><table id="closedTbl"></table></div></div>
     </div>
   </section>
-  <section id="t-randevu" hidden><div id="pendBox" class="box" style="margin-bottom:24px"><h3>Onay bekleyen randevular</h3><div id="pend"></div></div><div id="msgs"></div><div class="box" style="margin-bottom:24px"><h3>Takvim</h3><div id="calHost"></div></div><div class="box"><h3>Yaklaşan onaylı randevular</h3><div id="upc"></div></div></section>
+  <section id="t-randevu" hidden><div id="tkBox" class="box" style="margin-bottom:24px" hidden><div class="dh"><h3>Adisyon aç</h3><button class="x" type="button" id="tkClose" aria-label="Kapat">✕</button></div>
+      <form id="aTk">
+        <div class="grid2" style="gap:0 16px">
+          <div><label for="tB">Berber</label><select id="tB" required></select></div>
+          <div><label for="tN">Müşteri adı</label><input id="tN" required autocomplete="off"></div>
+          <div><label for="tP">Telefon (WhatsApp)</label><input id="tP" inputmode="tel" placeholder="05xx xxx xx xx"></div>
+          <div><label class="chk" for="tC" style="margin-top:30px"><input type="checkbox" id="tC"><span>Memnuniyet ve yorum mesajı almayı kabul etti.</span></label></div>
+        </div>
+        <label>Hizmetler</label><div class="chips svg2" id="tPick"></div>
+        <div id="tPr"></div>
+        <div class="tot"><span>Toplam</span><span class="price" id="tTot">0 ₺</span></div>
+        <div class="paybar">
+          <button class="btn ghost" type="submit">Adisyonu aç (sonra kapat)</button>
+          <button class="btn" type="button" data-oc="Nakit">Aç ve kapat · Nakit</button>
+          <button class="btn" type="button" data-oc="Kart">Aç ve kapat · Kart</button>
+        </div>
+        <p class="note" id="tMsg">Müşteri hemen ödüyorsa "Aç ve kapat" düğmelerini kullanın; ciroya o anda işlenir.</p>
+      </form>
+    </div><div id="pendBox" class="box" style="margin-bottom:24px"><h3>Onay bekleyen randevular</h3><div id="pend"></div></div><div id="openBox" class="box" style="margin-bottom:24px"><h3>Açık adisyonlar</h3><div id="allOpen"></div></div><div id="msgs"></div><div class="box" style="margin-bottom:24px"><h3>Takvim</h3><div id="calHost"></div></div><div class="box"><h3>Yaklaşan onaylı randevular</h3><div id="upc"></div></div></section>
   <section id="t-musteri" hidden>
     <div class="box" style="margin-bottom:24px"><h3>Müşteriler</h3>
       <label for="mQ">Ara (ad veya telefon)</label><input id="mQ" type="search" placeholder="Örn. Ali veya 0532…" autocomplete="off">
@@ -86,7 +80,7 @@
   </section>
   <section id="t-ayar" hidden><div id="ayar" class="grid2"></div><p class="note" id="saveMsg" style="margin-top:12px"></p>
     <div class="savebar" id="saveBar" hidden><span id="saveCnt"></span><button class="btn ghost sm" type="button" id="undoAll">Vazgeç</button><button class="btn" type="button" id="saveAll">Kaydet</button></div></section>
-  <button class="fab" id="fab" type="button" aria-label="Randevu oluştur">+ Randevu</button>
+  <div class="fabs" id="fabs"><button class="fab alt" id="fabTk" type="button">+ Adisyon</button><button class="fab" id="fab" type="button" aria-label="Randevu oluştur">+ Randevu</button></div>
 </template>
 <script type="module" src="/src/admin.js"></script>
 </body>

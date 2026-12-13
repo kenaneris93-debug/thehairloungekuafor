@@ -107,10 +107,11 @@ function renderTkPrices() {
 }
 
 function render() {
-  const T = [['randevu', 'Randevular', D.msgs.length + D.pending.length], ['masa', 'Kasa', D.open.length], ['ciro', 'Ciro'], ['musteri', 'Müşteriler'], ['ayar', 'Ayarlar']];
+  const T = [['randevu', 'Randevular', D.msgs.length + D.pending.length], ['ciro', 'Ciro'], ['musteri', 'Müşteriler'], ['ayar', 'Ayarlar']];
   $('tabs').innerHTML = T.map(([k, l, n]) => `<button class="chip" data-tab="${k}" aria-pressed="${tab === k}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   for (const [k] of T) $('t-' + k).hidden = tab !== k;
-  $('fab').hidden = tab === 'ayar';
+  $('fabs').hidden = tab === 'ayar';
+  $('openBox').hidden = !D.open.length;
   const f = flash;
   $('flash').innerHTML = !f ? '' : f.text
     ? `<div class="alert"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b><p>${esc(f.text)}</p><a class="btn wa sm" data-wsent ${f.id && f.kind ? `data-wid="${f.id}" data-wkind="${f.kind}"` : ''} href="${esc(wa(f.phone, f.text))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a> <span class="note">Alıcı: ${esc(f.phone)}</span></div>`
@@ -398,7 +399,7 @@ function bind() {
         await must(sb.rpc('close_ticket', { p_id: id, p_pay: pay, p_prices: items.map(i => ({ id: i.id, price: i.price })) }));
         flash = closedFlash(t, pay);
       } else flash = { title: `${n} adisyonu açıldı.`, note: 'Aşağıdaki "Açık adisyonlar" listesinden Nakit veya Kart ile kapatabilirsiniz.' };
-      picked = []; $('tN').value = ''; $('tP').value = ''; $('tC').checked = false;
+      picked = []; $('tN').value = ''; $('tP').value = ''; $('tC').checked = false; $('tkBox').hidden = true;
       msg('Müşteri hemen ödüyorsa "Aç ve kapat" düğmelerini kullanın; ciroya o anda işlenir.');
       document.activeElement?.blur?.();
       await refresh(); scrollTo({ top: 0, behavior: 'smooth' });
@@ -420,6 +421,12 @@ function bind() {
   $('ayar').addEventListener('input', e => markDirty(e.target));
   $('ayar').addEventListener('change', e => markDirty(e.target));
   $('saveAll').onclick = saveAll;
+  const showTk = () => {
+    if (tab !== 'randevu') { tab = 'randevu'; render(); cal.render(); }
+    $('tkBox').hidden = false; $('tkBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  $('fabTk').onclick = showTk;
+  $('tkClose').onclick = () => { $('tkBox').hidden = true; };
   $('fab').onclick = () => {
     if (tab !== 'randevu') { tab = 'randevu'; render(); cal.render(); }
     cal.add(); setTimeout(() => $('cForm').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);

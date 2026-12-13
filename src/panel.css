@@ -88,3 +88,6 @@
 .svg2{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
 .chip.sv2{border-radius:12px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;padding:7px 10px;min-height:48px;line-height:1.2;font-size:13px}
 .chip.sv2 small{font-weight:500;font-size:12px;opacity:.7;margin-top:2px}
+.fabs{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:40;display:flex;gap:8px}
+.fabs .fab{position:static}
+.fab.alt{background:var(--cd);color:var(--ink);border:1px solid var(--line)}

@@ -23,10 +23,7 @@
 <template id="ui">
   <div class="ptitle"><h1>Merhaba, <span id="me"></span></h1></div>
   <div id="pushHost"></div>
-  <div class="box" style="margin-bottom:24px"><h3>Takvimim</h3><div id="calHost"></div></div>
-  <div class="kpis" id="myKpi"></div>
-  <div class="grid2">
-    <div class="box"><h3>Yeni adisyon</h3>
+  <div class="box" id="tkBox" style="margin-bottom:24px" hidden><div class="dh"><h3>Yeni adisyon</h3><button class="x" type="button" id="tkClose" aria-label="Kapat">✕</button></div>
       <form id="newTk">
         <label for="cName">Müşteri adı</label><input id="cName" required autocomplete="off">
         <label for="cPhone">Telefon (WhatsApp, isteğe bağlı)</label><input id="cPhone" inputmode="tel" placeholder="05xx xxx xx xx">
@@ -36,12 +33,13 @@
         <button class="btn" type="submit" style="width:100%;justify-content:center">Adisyonu aç</button>
         <p class="note" id="formMsg">Adisyonu yalnızca yönetim kapatabilir.</p>
       </form></div>
-    <div>
-      <div class="box" style="margin-bottom:24px"><h3>Randevularım</h3><div id="myAppts"></div></div>
-      <div class="box"><h3>Açık adisyonlarım</h3><div id="myOpen"></div></div>
-    </div>
+  <div class="box" style="margin-bottom:24px"><h3>Takvimim</h3><div id="calHost"></div></div>
+  <div class="kpis" id="myKpi"></div>
+  <div class="grid2">
+    <div class="box"><h3>Randevularım</h3><div id="myAppts"></div></div>
+    <div class="box"><h3>Açık adisyonlarım</h3><div id="myOpen"></div></div>
   </div>
-  <button class="fab" id="fab" type="button" aria-label="Randevu oluştur">+ Randevu</button>
+  <div class="fabs" id="fabs"><button class="fab alt" id="fabTk" type="button">+ Adisyon</button><button class="fab" id="fab" type="button" aria-label="Randevu oluştur">+ Randevu</button></div>
 </template>
 <script type="module" src="/src/staff.js"></script>
 </body>
