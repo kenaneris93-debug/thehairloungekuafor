@@ -92,7 +92,7 @@ function renderTk() {
   const act = D.staff.filter(x => x.active), cur = $('tB').value;
   $('tB').innerHTML = '<option value="">Berber seçin</option>' + act.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
   picked = picked.filter(x => D.services.some(v => v.id === x.id));
-  $('tPick').innerHTML = D.services.map(v => `<button type="button" class="chip" data-ts="${v.id}" aria-pressed="${picked.some(x => x.id === v.id)}">${esc(v.name)} · ${pr(v)}</button>`).join('');
+  $('tPick').innerHTML = D.services.map(v => `<button type="button" class="chip sv2" data-ts="${v.id}" aria-pressed="${picked.some(x => x.id === v.id)}"><span>${esc(v.name)}</span><small>${pr(v)}</small></button>`).join('');
   renderTkPrices();
 }
 function renderTkPrices() {
@@ -119,7 +119,7 @@ function render() {
   $('pendBox').hidden = !D.pending.length;
   $('pend').innerHTML = D.pending.length ? D.pending.map(a => {
     const c = clash(a);
-    return `<div class="tk"><header><b>${esc(a.customer_name)}</b><span class="tag">${esc(stName(a.staff_id))}</span></header><p style="margin:6px 0">${esc(fmtD(a.day))} · <b>${esc(hm(a.at))}</b><br><span class="note">${esc(a.service_name)} · ${a.duration} dk · ${esc(a.phone)}${a.consent ? '' : ' · mesaj izni yok'}</span></p>${c ? '<p class="warn">Bu saatte onaylı başka randevu var.</p>' : ''}<div class="row"><button class="btn sm" data-ok="${a.id}" ${c ? 'disabled style="opacity:.5"' : ''}>Onayla</button><button class="btn ghost sm" data-no="${a.id}" style="color:var(--ink)">Reddet</button></div></div>`;
+    return `<div class="pr"><div class="pi"><b>${esc(a.customer_name)}</b><span>${esc(fmtD(a.day).replace(/ [^ ]+$/, ''))} · <b>${esc(hm(a.at))}</b> · ${esc(a.service_name)} · ${esc(stName(a.staff_id))}</span>${c ? '<span class="warn">Bu saatte başka randevu var</span>' : ''}</div><div class="pa"><button class="btn sm" data-ok="${a.id}" ${c ? 'disabled style="opacity:.5"' : ''}>Onayla</button><button class="x" data-no="${a.id}" aria-label="Reddet" title="Reddet">✕</button></div></div>`;
   }).join('') : '<p class="empty">Bekleyen randevu talebi yok.</p>';
 
   if (!$('allOpen').contains(document.activeElement)) {

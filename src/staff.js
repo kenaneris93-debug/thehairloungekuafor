@@ -33,7 +33,7 @@ function renderPicked() {
 
 function render() {
   $('me').textContent = me.name;
-  $('pick').innerHTML = services.map(s => `<button type="button" class="chip" data-s="${s.id}" aria-pressed="${picked.some(x => x.id === s.id)}">${esc(s.name)} · ${pr(s)}</button>`).join('');
+  $('pick').innerHTML = services.map(s => `<button type="button" class="chip sv2" data-s="${s.id}" aria-pressed="${picked.some(x => x.id === s.id)}"><span>${esc(s.name)}</span><small>${pr(s)}</small></button>`).join('');
   renderPicked();
   const k = p => tickets.filter(t => t.status === 'closed' && new Date(t.closed_at) >= since(p));
   $('myKpi').innerHTML = [['Bugünkü cirom', 'gun'], ['Bu hafta', 'hafta'], ['Bu ay', 'ay']].map(([l, p]) => {
