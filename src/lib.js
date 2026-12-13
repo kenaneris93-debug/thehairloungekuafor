@@ -23,6 +23,7 @@ export const fmtT = v => new Date(v).toLocaleString('tr-TR', { day: 'numeric', m
 export const waNum = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('90')) return d; if (d.startsWith('0')) d = d.slice(1); return '90' + d; };
 export const wa = (p, t) => 'https://wa.me/' + waNum(p) + '?text=' + encodeURIComponent(t);
 export const pr = s => s.price_max ? tl(s.price).replace(' ₺', '') + ' – ' + tl(s.price_max) : tl(s.price);
+export const phoneKey = p => String(p || '').replace(/\D/g, '').slice(-10) || null;
 export const first = n => String(n || '').trim().split(' ')[0];
 export const sum = t => (t.ticket_items || []).reduce((a, b) => a + b.price, 0);
 

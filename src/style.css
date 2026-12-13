@@ -166,6 +166,7 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ev:focus-visible{outline:3px solid #1c9e4f;outline-offset:1px}
 .paybar{display:flex;flex-wrap:wrap;gap:8px}.paybar .btn{flex:1;justify-content:center;min-width:140px}
 .paybar .btn.ghost{background:#fff;color:#111;border:2px solid #111}
+.ev.noshow{background:var(--bg);color:#8a8a8a;border:1px solid #c9c9c9;text-decoration:line-through}
 .ev.paid{background:#e7f4ea;color:#14532d;border-color:#1d7a3c}
 .linkdel{display:block;margin:10px auto 0;background:none;border:0;color:#c8202f;font:14px Jost,sans-serif;text-decoration:underline;cursor:pointer;min-height:36px}
 tr.pick{cursor:pointer}tr.pick:hover{background:var(--line)}

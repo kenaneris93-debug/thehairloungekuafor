@@ -270,6 +270,28 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   await db.query(`update settings set closed_days = '[]'`);
 }
 
+// Gelmedi işareti ve iptal kaydı
+{
+  const me = (await as('authenticated', MERT, `select my_staff_id() id`)).rows[0].id;
+  const today = (await db.query(`select salon_today()::text d`)).rows[0].d;
+  const tom = (await db.query(`select (salon_today() + 1)::text d`)).rows[0].d;
+  const a = (await as('authenticated', MERT, `select save_appointment(null,'Gelmeyen Adam','0532 555 00 11',$1,$2,$3,'08:00',false) id`, [svc, me, today])).rows[0].id;
+  const b = (await as('authenticated', MERT, `select save_appointment(null,'Yarınki Adam','0532 555 00 12',$1,$2,$3,'08:00',false) id`, [svc, me, tom])).rows[0].id;
+  ok(!!(await fails_('authenticated', MERT, `select set_noshow($1,true)`, [b])), 'İleri tarihli randevu gelmedi işaretlenemez');
+  ok(!!(await fails_('authenticated', EMRE, `select set_noshow($1,true)`, [a])), 'Başka berber gelmedi işaretleyemez');
+  await as('authenticated', MERT, `select set_noshow($1,true)`, [a]);
+  ok((await as('authenticated', MERT, `select status from appointments where id=$1`, [a])).rows[0]?.status === 'noshow', 'Berber kendi gelmeyenini görür');
+  const nc = (await as('authenticated', MERT, `select * from noshow_counts() where key='5325550011'`)).rows[0];
+  ok(nc && nc.n === 1, 'Gelmedi sayısı telefona göre sayılır');
+  ok((await as('authenticated', ADMIN, `select noshows from customer_list('Gelmeyen')`)).rows[0]?.noshows === 1, 'Müşteri listesinde gelmedi sayısı');
+  ok(!!(await fails_('anon', null, `select * from noshow_counts()`)), 'Ziyaretçi gelmedi sayısını göremez');
+  await as('authenticated', MERT, `select set_noshow($1,false)`, [a]);
+  ok((await db.query(`select status from appointments where id=$1`, [a])).rows[0].status === 'approved', 'Gelmedi geri alınır');
+  await as('authenticated', MERT, `select cancel_appointment($1)`, [b]);
+  const c = (await db.query(`select cancelled_at, cancelled_by from appointments where id=$1`, [b])).rows[0];
+  ok(!!c.cancelled_at && c.cancelled_by === MERT, 'İptal zamanı ve iptal eden kaydedilir');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

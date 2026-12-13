@@ -728,3 +728,96 @@ revoke execute on function public.period_report(date, date), public.week_report(
   public.get_note(text), public.save_note(text, text), public.day_closed(date) from public, anon;
 grant execute on function public.period_report(date, date), public.week_report(date), public.close_day(date), public.reopen_day(date),
   public.get_note(text), public.save_note(text, text), public.day_closed(date) to authenticated;
+
+-- ---------- Gelmedi işareti ve iptal kaydı ----------
+alter table public.appointments drop constraint if exists appointments_status_check;
+alter table public.appointments add constraint appointments_status_check
+  check (status in ('pending','approved','rejected','cancelled','noshow'));
+alter table public.appointments add column if not exists cancelled_at timestamptz;
+alter table public.appointments add column if not exists cancelled_by uuid;
+
+-- İptal edilen randevuya zaman ve iptal eden kullanıcı yazılır (müşteri/sistem için boş kalır).
+create or replace function public.appt_cancel_stamp() returns trigger language plpgsql as $$
+begin
+  if new.status = 'cancelled' and old.status is distinct from 'cancelled' then
+    new.cancelled_at := now(); new.cancelled_by := auth.uid();
+  end if;
+  return new;
+end $$;
+drop trigger if exists appt_cancel_stamp on public.appointments;
+create trigger appt_cancel_stamp before update of status on public.appointments
+  for each row execute function public.appt_cancel_stamp();
+
+-- Çalışan kendi gelmeyen randevularını da görür
+drop policy if exists appt_read on public.appointments;
+create policy appt_read on public.appointments for select
+  using (is_admin() or (staff_id = my_staff_id() and status in ('approved','noshow')));
+
+-- Gelmedi işaretle (p_on=true) ya da geri al (p_on=false). Yönetim herkesin, çalışan kendi randevusunu.
+create or replace function public.set_noshow(p_id uuid, p_on boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare a appointments;
+begin
+  select * into a from appointments where id = p_id for update;
+  if not found then raise exception 'Randevu bulunamadı'; end if;
+  if not is_admin() and a.staff_id is distinct from my_staff_id() then raise exception 'Yetki yok'; end if;
+  if p_on then
+    if a.status <> 'approved' then raise exception 'Sadece onaylı randevu gelmedi olarak işaretlenir'; end if;
+    if a.day > salon_today() then raise exception 'İleri tarihli randevu gelmedi olarak işaretlenemez'; end if;
+    if exists (select 1 from tickets where appointment_id = p_id) then raise exception 'Bu randevunun adisyonu var, müşteri gelmiş'; end if;
+    update appointments set status = 'noshow' where id = p_id;
+  else
+    if a.status <> 'noshow' then raise exception 'Randevu gelmedi olarak işaretli değil'; end if;
+    update appointments set status = 'approved' where id = p_id;
+  end if;
+end $$;
+
+-- Gelmediği randevusu olan müşteriler: telefon anahtarı ve sayı
+create or replace function public.noshow_counts() returns table(key text, n int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() and my_staff_id() is null then raise exception 'Yetki yok'; end if;
+  return query select phone_key(a.phone), count(*)::int from appointments a
+    where a.status = 'noshow' and phone_key(a.phone) is not null group by 1;
+end $$;
+
+revoke execute on function public.set_noshow(uuid, boolean), public.noshow_counts() from public, anon;
+grant execute on function public.set_noshow(uuid, boolean), public.noshow_counts() to authenticated;
+
+-- Müşteri listesine gelmedi sayısı (dönüş tipi değiştiği için önce silinir)
+drop function if exists public.customer_list(text);
+create or replace function public.customer_list(p_q text default '')
+returns table(key text, name text, phone text, visits int, total int, last_visit timestamptz, next_appt date, appts int, consent boolean, noshows int)
+language plpgsql stable security definer set search_path = public as $$
+declare q text := lower(trim(coalesce(p_q, '')));
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+  with ev as (
+    select phone_key(t.phone) k, t.customer_name nm, t.phone ph, t.consent cs, coalesce(t.closed_at, t.opened_at) ts,
+           1 v, (select coalesce(sum(i.price), 0) from ticket_items i where i.ticket_id = t.id)::int amt, null::date nx, 0 ap, 0 ns
+      from tickets t where t.status = 'closed'
+    union all
+    select phone_key(a.phone), a.customer_name, a.phone, a.consent, a.created_at, 0, 0,
+           case when a.day >= salon_today() and a.status in ('approved','pending') then a.day end,
+           case when a.status in ('approved','pending') then 1 else 0 end,
+           case when a.status = 'noshow' then 1 else 0 end
+      from appointments a
+  )
+  select ev.k,
+    (array_agg(ev.nm order by ev.ts desc))[1],
+    (array_agg(ev.ph order by ev.ts desc))[1],
+    sum(ev.v)::int, sum(ev.amt)::int,
+    max(ev.ts) filter (where ev.v = 1),
+    min(ev.nx), sum(ev.ap)::int,
+    (array_agg(ev.cs order by ev.ts desc))[1],
+    sum(ev.ns)::int
+  from ev where ev.k is not null
+  group by ev.k
+  having q = '' or bool_or(lower(ev.nm) like '%' || q || '%') or ev.k like '%' || regexp_replace(q, '\D', '', 'g') || '%' and regexp_replace(q, '\D', '', 'g') <> ''
+  order by max(ev.ts) desc
+  limit 300;
+end $$;
+
+revoke execute on function public.customer_list(text) from public, anon;
+grant execute on function public.customer_list(text) to authenticated;

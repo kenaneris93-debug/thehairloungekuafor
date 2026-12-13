@@ -1,12 +1,12 @@
 // Günlük / haftalık randevu takvimi. Yönetim ve çalışan panelinde ortak kullanılır.
-import { sb, $, num, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, errText, must, suggest } from './lib.js';
+import { sb, $, num, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, errText, must, suggest, phoneKey } from './lib.js';
 
 const PX = 1.3;           // dakika başına piksel
 const SNAP = 15;          // boş alana tıklayınca saat 15 dakikaya yuvarlanır
 
 export function calendar(host, opt) {
   // opt: { admin: bool, myStaff: id|null, ctx: () => ({ settings, services, staff }), notify: flash => void, changed: () => Promise }
-  const st = { view: 'gun', cur: new Date(), who: opt.myStaff || 'all', appts: [], edit: null, paid: new Set() };
+  const st = { view: 'gun', cur: new Date(), who: opt.myStaff || 'all', appts: [], edit: null, paid: new Set(), ns: new Map() };
   st.cur.setHours(0, 0, 0, 0);
 
   host.innerHTML = `
@@ -18,7 +18,7 @@ export function calendar(host, opt) {
     </div>
     <div id="cForm"></div>
     <div class="scroll"><div class="cal" id="cGrid"></div></div>
-    <p class="note">Boş bir saate dokunarak ya da sağ alttaki <b>+ Randevu</b> düğmesiyle randevu ekleyin; bir randevuya dokunarak düzenleyin veya silin. Kesikli çerçeveli olanlar onay bekleyen taleplerdir.</p>`;
+    <p class="note">Boş bir saate dokunarak ya da sağ alttaki <b>+ Randevu</b> düğmesiyle randevu ekleyin; bir randevuya dokunarak düzenleyin veya silin. Kesikli çerçeveli olanlar onay bekleyen taleplerdir, üstü çizili olanlar gelmeyenlerdir.</p>`;
 
   const range = () => {
     if (st.view === 'gun') return [new Date(st.cur)];
@@ -32,7 +32,8 @@ export function calendar(host, opt) {
     const days = range();
     st.appts = await must(sb.from('appointments').select('*')
       .gte('day', ds(days[0])).lte('day', ds(days[days.length - 1]))
-      .in('status', ['approved', 'pending']).order('at'));
+      .in('status', ['approved', 'pending', 'noshow']).order('at'));
+    try { st.ns = new Map((await must(sb.rpc('noshow_counts'))).map(r => [r.key, r.n])); } catch { st.ns = new Map(); }
     const ids = st.appts.map(x => x.id);
     st.paid = new Set(ids.length ? (await must(sb.from('tickets').select('appointment_id').in('appointment_id', ids))).map(t => t.appointment_id) : []);
   }
@@ -73,12 +74,28 @@ export function calendar(host, opt) {
             const li = c.lanes.findIndex(l => l.id === x.staff_id), n = c.lanes.length;
             const top = (toM(x.at) - a) * PX, ht = Math.max(x.duration * PX - 2, 18);
             return `<button class="ev ${x.status} ${st.paid.has(x.id) ? 'paid' : ''}" data-ev="${x.id}" style="top:${top}px;height:${ht}px;left:calc(${li / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
-              <b>${esc(hm(x.at))}</b> ${esc(x.customer_name)}<small>${esc(x.service_name)}${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''}${x.status === 'pending' ? ' · onay bekliyor' : ''}${st.paid.has(x.id) ? ' · ödendi ✓' : ''}</small></button>`;
+              <b>${esc(hm(x.at))}</b> ${esc(x.customer_name)}<small>${esc(x.service_name)}${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''}${x.status === 'pending' ? ' · onay bekliyor' : ''}${x.status === 'noshow' ? ' · gelmedi' : ''}${st.paid.has(x.id) ? ' · ödendi ✓' : ''}${x.status !== 'noshow' && nsOf(x.phone) ? ` · ⚠ ${nsOf(x.phone)} kez gelmedi` : ''}</small></button>`;
           }).join('') + '</div>';
       }).join('');
   }
 
+  const nsOf = ph => st.ns.get(phoneKey(ph)) || 0;
+  const nsText = n => n ? `⚠ Bu müşteri daha önce ${n} kez randevusuna gelmedi.` : '';
+
+  // Gelmedi olarak işaretli randevu: sadece bilgi ve geri alma
+  function noshowBox(x) {
+    st.edit = x;
+    $('cForm').innerHTML = `<div class="box" style="margin-bottom:16px">
+      <h3>Gelmedi olarak işaretli</h3>
+      <p style="margin:0 0 4px"><b>${esc(x.customer_name)}</b> · ${esc(fmtD(x.day))} ${esc(hm(x.at))}</p>
+      <p class="note" style="margin:0 0 12px">${esc(x.service_name)} · Berber: ${esc(name(x.staff_id))}</p>
+      <div class="btns"><button class="btn" type="button" id="aNoUndo">Geri al (müşteri geldi)</button><button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Kapat</button></div>
+      <p class="err" id="aErr"></p></div>`;
+    $('cForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
   function openForm(x) {
+    if (x && x.status === 'noshow') return noshowBox(x);
     const { services } = opt.ctx(), staff = staffList();
     st.edit = x; st.slotStaff = false;
     const v = x || {};
@@ -92,6 +109,7 @@ export function calendar(host, opt) {
         <div><label for="aD">Gün</label><input id="aD" type="date" required value="${esc(v.day || ds(st.cur))}"></div>
         <div><label for="aT">Saat</label><input id="aT" type="time" step="300" required value="${esc(hm(v.at) || '10:00')}"></div>
       </div>
+      <p class="err" id="aWarn" style="margin:10px 0 0">${x ? esc(nsText(nsOf(x.phone))) : ''}</p>
       <label for="aNote">Müşteri notu <span class="note">(telefona bağlı, her ziyarette görünür)</span></label>
       <input id="aNote" maxlength="500" placeholder="Örn. yanlar 0 numara, sakal kısa" autocomplete="off">
       <label class="chk" for="aC" style="margin-top:12px"><input type="checkbox" id="aC" ${v.consent ? 'checked' : ''}><span>Müşteri memnuniyet ve yorum mesajı almayı kabul etti.</span></label>
@@ -100,6 +118,7 @@ export function calendar(host, opt) {
         <button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Vazgeç</button>
         ${x && x.status === 'pending' && opt.admin ? '<button class="btn" type="button" id="aOk">Onayla</button>' : ''}
         ${x && x.status === 'approved' && opt.admin && !st.paid.has(x.id) ? '<button class="btn" type="button" id="aPay" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button>' : ''}
+        ${x && x.status === 'approved' && x.day <= ds(new Date()) && !st.paid.has(x.id) ? '<button class="btn" type="button" id="aNo" style="background:#6b6b6b;color:#fff">Gelmedi</button>' : ''}
         ${x ? '<button class="btn" type="button" id="aDel" style="background:#c8202f;color:#fff">Randevuyu sil</button>' : ''}
       </div>
       <p class="err" id="aErr"></p>
@@ -115,6 +134,7 @@ export function calendar(host, opt) {
       const ph = $('aP')?.value.trim() || '';
       if (ph.replace(/\D/g, '').length < 10 || ph === noteFor) return;
       noteFor = ph;
+      if ($('aWarn')) $('aWarn').textContent = nsText(nsOf(ph));
       try { const n = await must(sb.rpc('get_note', { p_phone: ph })); if ($('aNote') && noteFor === ph) { $('aNote').value = n || ''; $('aNote').dataset.orig = n || ''; } } catch { /* yoksay */ }
     };
     $('aP').addEventListener('change', loadNote); $('aP').addEventListener('blur', loadNote);
@@ -178,6 +198,16 @@ export function calendar(host, opt) {
       return reload();
     }
     if (t.closest('#aPay') && x) return checkout(x);
+    if ((t.closest('#aNo') || t.closest('#aNoUndo')) && x) {
+      const on = !!t.closest('#aNo');
+      if (on && !window.confirm(`${x.customer_name} randevusuna gelmedi olarak işaretlensin mi?`)) return;
+      try {
+        await must(sb.rpc('set_noshow', { p_id: x.id, p_on: on }));
+        opt.notify({ title: on ? `${x.customer_name} gelmedi olarak işaretlendi.` : `${x.customer_name} için gelmedi işareti kaldırıldı.` });
+        $('cForm').innerHTML = ''; st.edit = null; await opt.changed();
+      } catch (err) { $('aErr').textContent = errText(err); return; }
+      return reload();
+    }
     const co = t.closest('[data-co]');
     if (co && x) {
       const price = num($('coP').value);

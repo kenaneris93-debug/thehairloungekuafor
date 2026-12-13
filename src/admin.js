@@ -1,4 +1,4 @@
-import { sb, configured, $, DAYS, tl, num, esc, hm, toM, ds, pd, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar } from './lib.js';
+import { sb, configured, $, DAYS, tl, num, esc, hm, toM, ds, pd, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar, phoneKey } from './lib.js';
 import { calendar } from './calendar.js';
 import './panel.css';
 
@@ -40,6 +40,14 @@ async function load() {
     must(sb.from('day_closings').select('day,closed_at,totals').eq('day', today).maybeSingle()),
     must(sb.from('expenses').select('*').gte('day', wk).lte('day', addD(wk, 6)).order('day', { ascending: false }).order('created_at', { ascending: false })),
   ]);
+  const mid = new Date(); mid.setHours(0, 0, 0, 0);
+  const [cxToday, nsToday, nsc] = await Promise.all([
+    must(sb.from('appointments').select('*').eq('status', 'cancelled').gte('cancelled_at', mid.toISOString()).order('cancelled_at', { ascending: false })),
+    must(sb.from('appointments').select('*').eq('status', 'noshow').eq('day', today).order('at')),
+    must(sb.rpc('noshow_counts')),
+  ]);
+  D.cx = [...cxToday.map(a => ({ a, kind: 'iptal' })), ...nsToday.map(a => ({ a, kind: 'gelmedi' }))];
+  D.ns = new Map(nsc.map(r => [r.key, r.n]));
   Object.assign(D, { week, dayRep, closing, expenses, today });
   const ids = approved.map(a => a.id);
   const paid = new Set(ids.length ? (await must(sb.from('tickets').select('appointment_id').in('appointment_id', ids))).map(t => t.appointment_id) : []);
@@ -54,12 +62,12 @@ async function loadCustomers() {
   try {
     custs = await must(sb.rpc('customer_list', { p_q: $('mQ').value }));
     $('mList').innerHTML = custs.length ? '<table><tr><th>Müşteri</th><th class="n">Geliş</th><th class="n">Toplam</th><th>Son geliş</th><th>Sıradaki randevu</th></tr>' +
-      custs.map(c => `<tr class="pick" data-cust="${esc(c.key)}" tabindex="0"><td><b>${esc(c.name)}</b><br><span class="note">${esc(c.phone)}${c.consent ? '' : ' · mesaj izni yok'}</span></td><td class="n">${c.visits}</td><td class="n">${tl(c.total)}</td><td>${c.last_visit ? esc(fmtT(c.last_visit)) : '—'}</td><td>${c.next_appt ? esc(fmtD(c.next_appt)) : '—'}</td></tr>`).join('') + '</table>'
+      custs.map(c => `<tr class="pick" data-cust="${esc(c.key)}" tabindex="0"><td><b>${esc(c.name)}</b><br><span class="note">${esc(c.phone)}${c.consent ? '' : ' · mesaj izni yok'}</span></td><td class="n">${c.visits}${c.noshows ? `<br><span class="warn">${c.noshows} gelmedi</span>` : ''}</td><td class="n">${tl(c.total)}</td><td>${c.last_visit ? esc(fmtT(c.last_visit)) : '—'}</td><td>${c.next_appt ? esc(fmtD(c.next_appt)) : '—'}</td></tr>`).join('') + '</table>'
       : '<p class="empty">Kayıt bulunamadı.</p>';
     $('mInfo').textContent = `${custs.length} müşteri${custs.length === 300 ? ' (ilk 300 gösteriliyor, arama yapın)' : ''}. Kayıtlar telefon numarasına göre birleştirilir; telefonu olmayan kayıtlar listede yer almaz.`;
   } catch (err) { $('mList').innerHTML = `<p class="err">${esc(errText(err))}</p>`; }
 }
-const ST_TR = { approved: 'onaylı', pending: 'onay bekliyor', rejected: 'reddedildi', cancelled: 'iptal', open: 'açık', closed: 'kapalı' };
+const ST_TR = { noshow: 'gelmedi', approved: 'onaylı', pending: 'onay bekliyor', rejected: 'reddedildi', cancelled: 'iptal', open: 'açık', closed: 'kapalı' };
 async function showCustomer(key) {
   custKey = key;
   const c = custs.find(x => x.key === key);
@@ -117,10 +125,13 @@ function render() {
     ? `<div class="alert"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b><p>${esc(f.text)}</p><a class="btn wa sm" data-wsent ${f.id && f.kind ? `data-wid="${f.id}" data-wkind="${f.kind}"` : ''} href="${esc(wa(f.phone, f.text))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a> <span class="note">Alıcı: ${esc(f.phone)}</span></div>`
     : `<div class="alert" style="border-color:${f.err ? '#c8202f' : 'var(--line)'};background:var(--card)"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b>${f.note ? `<p>${esc(f.note)}</p>` : ''}</div>`;
 
+  const byWho = uid => { if (!uid) return 'müşteri / sistem'; const s = D.staff.find(x => x.user_id === uid); return s ? s.name : 'yönetim'; };
+  $('cxBox').hidden = !D.cx.length;
+  $('cxList').innerHTML = D.cx.map(({ a, kind }) => `<div class="pr"><div class="pi"><b>${esc(a.customer_name)}</b><span>${esc(fmtD(a.day).replace(/ [^ ]+$/, ''))} · <b>${esc(hm(a.at))}</b> · ${esc(a.service_name)} · ${esc(stName(a.staff_id))}</span><span class="${kind === 'iptal' ? 'note' : 'warn'}">${kind === 'iptal' ? `İptal eden: ${esc(byWho(a.cancelled_by))} · ${esc(fmtT(a.cancelled_at).split(' ').pop())}` : 'Gelmedi'}</span></div></div>`).join('');
   $('pendBox').hidden = !D.pending.length;
   $('pend').innerHTML = D.pending.length ? D.pending.map(a => {
     const c = clash(a);
-    return `<div class="pr"><div class="pi"><b>${esc(a.customer_name)}</b><span>${esc(fmtD(a.day).replace(/ [^ ]+$/, ''))} · <b>${esc(hm(a.at))}</b> · ${esc(a.service_name)} · ${esc(stName(a.staff_id))}</span>${c ? '<span class="warn">Bu saatte başka randevu var</span>' : ''}</div><div class="pa"><button class="btn sm" data-ok="${a.id}" ${c ? 'disabled style="opacity:.5"' : ''}>Onayla</button><button class="x" data-no="${a.id}" aria-label="Reddet" title="Reddet">✕</button></div></div>`;
+    return `<div class="pr"><div class="pi"><b>${esc(a.customer_name)}</b><span>${esc(fmtD(a.day).replace(/ [^ ]+$/, ''))} · <b>${esc(hm(a.at))}</b> · ${esc(a.service_name)} · ${esc(stName(a.staff_id))}</span>${c ? '<span class="warn">Bu saatte başka randevu var</span>' : ''}${D.ns.get(phoneKey(a.phone)) ? `<span class="warn">⚠ Daha önce ${D.ns.get(phoneKey(a.phone))} kez gelmedi</span>` : ''}</div><div class="pa"><button class="btn sm" data-ok="${a.id}" ${c ? 'disabled style="opacity:.5"' : ''}>Onayla</button><button class="x" data-no="${a.id}" aria-label="Reddet" title="Reddet">✕</button></div></div>`;
   }).join('') : '<p class="empty">Bekleyen randevu talebi yok.</p>';
 
   if (!$('allOpen').contains(document.activeElement)) {
