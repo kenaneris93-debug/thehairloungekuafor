@@ -20,6 +20,7 @@ const closedFlash = (t, pay) => {
   return t.consent && t.phone ? { title, text: msgFor(t), phone: t.phone } : { title, note: t.phone ? 'Müşterinin mesaj izni yok; memnuniyet mesajı gönderilmeyecek.' : 'Telefon girilmedi; memnuniyet mesajı gönderilemez.' };
 };
 const bt = ph => { const k = phoneKey(ph); return k && D.debt?.has(k) ? debtTag(D.debt.get(k), tl) : ''; };
+let clDay = null, edTk = null;
 const clash = a => D.approved.some(x => x.staff_id === a.staff_id && x.day === a.day && x.id !== a.id && toM(a.at) < toM(x.at) + x.duration && toM(x.at) < toM(a.at) + a.duration);
 
 async function load() {
@@ -31,7 +32,8 @@ async function load() {
     must(sb.from('appointments').select('*').eq('status', 'pending').gte('day', today).order('day').order('at')),
     must(sb.from('appointments').select('*').eq('status', 'approved').gte('day', today).order('day').order('at')),
     must(sb.from('tickets').select('*,ticket_items(*)').eq('status', 'open').order('opened_at')),
-    must(sb.from('tickets').select('*,ticket_items(*)').eq('status', 'closed').order('closed_at', { ascending: false }).limit(15)),
+    (() => { const d0 = pd(clDay || ds(new Date())), d1 = new Date(d0); d1.setDate(d1.getDate() + 1);
+      return must(sb.from('tickets').select('*,ticket_items(*)').eq('status', 'closed').gte('closed_at', d0.toISOString()).lt('closed_at', d1.toISOString()).order('closed_at', { ascending: false })); })(),
     must(sb.rpc('revenue_report', { p_from: since(period).toISOString() })),
     must(sb.from('appointments').select('*').eq('status', 'cancelled').eq('wa_sent', 'ok').gte('day', today).order('day').order('at')),
   ]);
@@ -176,10 +178,11 @@ function render() {
   });
   const mx = Math.max(1, ...per.map(p => p.v));
   $('bars').innerHTML = per.map(p => `<div class="r"><span><b>${esc(p.n)}</b><small>${p.k} adisyon</small></span><div class="tr"><div class="fl" style="width:${(p.v / mx * 100).toFixed(1)}%"></div></div><span class="v">${tl(p.v)}</span></div>`).join('') + `<p class="note">Salon toplamı: <b>${tl(total)}</b>. Her adisyon onu açan berberin cirosuna yazılır.</p>`;
-  $('closedTbl').innerHTML = '<tr><th>Zaman</th><th>Müşteri</th><th>Berber</th><th class="n">Tutar</th><th>Mesaj</th></tr>' + D.closed.map(t => {
+  $('closedTbl').innerHTML = '<tr><th>Zaman</th><th>Müşteri</th><th>Berber</th><th class="n">Tutar</th><th>Mesaj</th><th></th></tr>' + D.closed.map(t => {
     const lt = t.ticket_items.reduce((a, i) => a + i.list_price, 0);
-    return `<tr><td style="white-space:nowrap">${fmtT(t.closed_at)}</td><td>${esc(t.customer_name)}${t.pay === 'Borç' ? '<span class="debt">Borç</span>' : ''}</td><td>${esc(stName(t.staff_id))}</td><td class="n">${tl(sum(t))}${lt !== sum(t) ? `<br><small class="note">liste ${tl(lt)}</small>` : ''}</td><td>${t.consent && t.phone ? `<a href="${esc(wa(t.phone, msgFor(t)))}" target="_blank" rel="noopener">Gönder</a>` : '<span class="note">İzin yok</span>'}</td></tr>`;
-  }).join('');
+    return `<tr><td style="white-space:nowrap">${fmtT(t.closed_at)}</td><td>${esc(t.customer_name)}${t.pay === 'Borç' ? '<span class="debt">Borç</span>' : ''}</td><td>${esc(stName(t.staff_id))}</td><td class="n">${tl(sum(t))}${lt !== sum(t) ? `<br><small class="note">liste ${tl(lt)}</small>` : ''}</td><td>${t.consent && t.phone ? `<a href="${esc(wa(t.phone, msgFor(t)))}" target="_blank" rel="noopener">Gönder</a>` : '<span class="note">İzin yok</span>'}</td><td><button class="btn sm ghost" style="color:var(--ink)" data-edtk="${t.id}">Düzelt</button>${t.edited_at ? '<br><span class="note">düzeltildi</span>' : ''}</td></tr>`;
+  }).join('') + (D.closed.length ? `<tr><td colspan="3"><b>Toplam (${D.closed.length} adisyon)</b></td><td class="n"><b>${tl(D.closed.reduce((x, t) => x + sum(t), 0))}</b></td><td></td><td></td></tr>` : '<tr><td colspan="6" class="empty">Bu gün kapanan adisyon yok.</td></tr>');
+  if (!clDay) { $('clDay').value = ds(new Date()); $('clDay').max = ds(new Date()); }
 
   renderKasa();
   $('msgs').innerHTML = D.msgs.length ? `<div class="box" style="margin-bottom:24px;border-color:#1c9e4f"><h3>Gönderilecek WhatsApp mesajları <span class="badge">${D.msgs.length}</span></h3><p class="note" style="margin:0 0 10px">Personelin yazdığı, değiştirdiği veya iptal ettiği randevular. Salon telefonundan gönderin.</p>` +
@@ -204,6 +207,18 @@ function addCat(c) {
   const sel = $('exC');
   if (!c || [...sel.options].some(o => o.value === c)) return;
   const o = document.createElement('option'); o.textContent = c; sel.insertBefore(o, sel.querySelector('[value="__yaz"]'));
+}
+// Kapanmış adisyonu düzelt (yalnızca yönetim)
+function openEdit(t) {
+  edTk = t;
+  $('tkEd').innerHTML = `<div class="tk" style="margin-bottom:12px"><header><b>${esc(t.customer_name)}</b><span class="tag">${esc(fmtT(t.closed_at))}</span></header>
+    <div class="items">${t.ticket_items.map(i => `<label class="it" for="ed-${i.id}"><span>${esc(i.service_name)}<small>Liste fiyatı ${tl(i.list_price)}</small></span><input type="text" inputmode="numeric" id="ed-${i.id}" data-edi="${i.id}" value="${i.price}"></label>`).join('')}</div>
+    <label for="edB">Berber (ciro bu berbere yazılır)</label><select id="edB">${D.staff.map(s => `<option value="${s.id}" ${s.id === t.staff_id ? 'selected' : ''}>${esc(s.name)}${s.active ? '' : ' (ayrıldı)'}</option>`).join('')}</select>
+    <p class="note" style="margin:12px 0 6px">Ödeme şekli: şu an <b>${esc(t.pay || '')}</b>. Kaydetmek için doğru olanı seçin:</p>
+    <div class="paybar"><button class="btn sm" data-edpay="Nakit">Kaydet · Nakit</button><button class="btn sm" data-edpay="Kart">Kaydet · Kart</button><button class="btn sm borc" data-edpay="Borç">Kaydet · Borç</button></div>
+    <div class="btns" style="margin-top:10px"><button class="btn ghost sm" style="color:var(--ink)" data-edx>Vazgeç</button><button class="linkdel" data-eddel>Bu adisyonu sil</button></div>
+    <p class="err" id="edErr"></p></div>`;
+  $('tkEd').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 function renderKasa() {
   const r = D.dayRep, c = D.closing;
@@ -376,6 +391,25 @@ function bind() {
     }
     const lp = e.target.closest('[data-lp]');
     if (lp) { lpDays = +lp.dataset.lp; return loadLapsed(); }
+    const et = e.target.closest('[data-edtk]');
+    if (et) { const t = D.closed.find(x => x.id === et.dataset.edtk); if (t) openEdit(t); return; }
+    if (e.target.closest('[data-edx]')) { $('tkEd').innerHTML = ''; edTk = null; return; }
+    const ep = e.target.closest('[data-edpay]');
+    if (ep && edTk) {
+      const prices = [...document.querySelectorAll('[data-edi]')].map(x => ({ id: x.dataset.edi, price: num(x.value) }));
+      if (!window.confirm(`${edTk.customer_name} adisyonu düzeltilsin mi? Yeni toplam ${tl(prices.reduce((a, x) => a + x.price, 0))}, ödeme ${ep.dataset.edpay}.`)) return;
+      try {
+        await must(sb.rpc('edit_ticket', { p_id: edTk.id, p_pay: ep.dataset.edpay, p_staff: $('edB').value, p_prices: prices }));
+        flash = { title: `${edTk.customer_name} adisyonu düzeltildi.` }; $('tkEd').innerHTML = ''; edTk = null; await refresh();
+      } catch (err) { $('edErr').textContent = errText(err); }
+      return;
+    }
+    if (e.target.closest('[data-eddel]') && edTk) {
+      if (!window.confirm(`${edTk.customer_name} adisyonu (${tl(sum(edTk))}) tamamen silinsin mi? Ciro raporundan da çıkar. Geri alınamaz.`)) return;
+      try { await must(sb.rpc('delete_ticket', { p_id: edTk.id })); flash = { title: `${edTk.customer_name} adisyonu silindi.` }; $('tkEd').innerHTML = ''; edTk = null; await refresh(); }
+      catch (err) { $('edErr').textContent = errText(err); }
+      return;
+    }
     const dp = e.target.closest('[data-dpay]');
     if (dp) {
       const d = debts.find(x => x.key === dp.dataset.dpay); if (!d) return;
@@ -472,6 +506,7 @@ function bind() {
     busyTk = false;
   };
   $('aTk').addEventListener('submit', e => { e.preventDefault(); openTk(null); });
+  $('clDay').addEventListener('change', () => { clDay = $('clDay').value || null; $('tkEd').innerHTML = ''; edTk = null; refresh(); });
   $('exC').addEventListener('change', () => { const y = $('exC').value === '__yaz'; $('exCx').hidden = !y; if (y) $('exCx').focus(); });
   $('exF').addEventListener('submit', async e => {
     e.preventDefault();

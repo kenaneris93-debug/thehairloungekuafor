@@ -346,6 +346,21 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok((await db.query(`select appointment_id from tickets where id=$1`, [t2])).rows[0].appointment_id === null, 'İkinci adisyon aynı randevuya bağlanmaz');
 }
 
+// Kapalı adisyon düzeltme
+{
+  const items = JSON.stringify([{ service_id: svc }]);
+  const t = (await as('authenticated', MERT, `select open_ticket('Düzeltilen','0532 606 70 80',false,$1) id`, [items])).rows[0].id;
+  await as('authenticated', ADMIN, `select close_ticket($1,'Nakit','[]')`, [t]);
+  const it = (await db.query(`select id from ticket_items where ticket_id=$1`, [t])).rows[0].id;
+  ok(!!(await fails_('authenticated', MERT, `select edit_ticket($1,'Kart',null,$2)`, [t, JSON.stringify([{ id: it, price: 5 }])])), 'Personel kapalı adisyonu düzeltemez');
+  await as('authenticated', ADMIN, `select edit_ticket($1,'Kart',null,$2)`, [t, JSON.stringify([{ id: it, price: 750 }])]);
+  const r = (await db.query(`select t.pay, i.price, t.edited_at from tickets t join ticket_items i on i.ticket_id=t.id where t.id=$1`, [t])).rows[0];
+  ok(r.pay === 'Kart' && r.price === 750 && !!r.edited_at, 'Yönetim fiyatı ve ödeme şeklini düzeltir');
+  ok(!!(await fails_('authenticated', MERT, `select delete_ticket($1)`, [t])), 'Personel adisyon silemez');
+  await as('authenticated', ADMIN, `select delete_ticket($1)`, [t]);
+  ok((await db.query(`select count(*)::int c from tickets where id=$1`, [t])).rows[0].c === 0, 'Yönetim kapalı adisyonu siler');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

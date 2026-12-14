@@ -1096,3 +1096,44 @@ begin
   end loop;
   return tid;
 end $$;
+
+-- ---------- Kapanmış adisyonu düzeltme (yalnızca yönetim) ----------
+alter table public.tickets add column if not exists edited_at timestamptz;
+alter table public.tickets add column if not exists edited_by uuid;
+
+-- p_prices: [{"id":"<kalem id>","price":1000}, ...]; ödeme şekli ve berber değiştirilebilir.
+-- Adisyonun kapandığı gün kapatıldıysa önce gün yeniden açılmalı.
+create or replace function public.edit_ticket(p_id uuid, p_pay text, p_staff uuid, p_prices jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare t tickets; x jsonb;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  select * into t from tickets where id = p_id for update;
+  if not found or t.status <> 'closed' then raise exception 'Kapalı adisyon bulunamadı'; end if;
+  if day_closed((t.closed_at at time zone 'Europe/Istanbul')::date) then
+    raise exception 'Bu adisyonun günü kapatıldı; düzeltmek için önce o günü yeniden açın'; end if;
+  if p_pay not in ('Kart','Nakit','Borç') then raise exception 'Ödeme şekli geçersiz'; end if;
+  if p_staff is not null and not exists (select 1 from staff where id = p_staff) then raise exception 'Berber bulunamadı'; end if;
+  for x in select * from jsonb_array_elements(coalesce(p_prices, '[]'::jsonb)) loop
+    if (x->>'price') is null or (x->>'price')::int < 0 then raise exception 'Fiyat geçersiz'; end if;
+    update ticket_items set price = (x->>'price')::int where id = (x->>'id')::uuid and ticket_id = p_id;
+  end loop;
+  update tickets set pay = p_pay, staff_id = coalesce(p_staff, staff_id), edited_at = now(), edited_by = auth.uid() where id = p_id;
+end $$;
+
+-- Kapanmış adisyonu sil (yanlış girilen kayıt). Günü kapatılmışsa önce yeniden açılmalı.
+create or replace function public.delete_ticket(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare t tickets;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  select * into t from tickets where id = p_id for update;
+  if not found then raise exception 'Adisyon bulunamadı'; end if;
+  if t.status = 'closed' and day_closed((t.closed_at at time zone 'Europe/Istanbul')::date) then
+    raise exception 'Bu adisyonun günü kapatıldı; silmek için önce o günü yeniden açın'; end if;
+  delete from ticket_items where ticket_id = p_id;
+  delete from tickets where id = p_id;
+end $$;
+
+revoke execute on function public.edit_ticket(uuid, text, uuid, jsonb), public.delete_ticket(uuid) from public, anon;
+grant execute on function public.edit_ticket(uuid, text, uuid, jsonb), public.delete_ticket(uuid) to authenticated;
