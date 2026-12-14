@@ -1057,3 +1057,42 @@ begin
 end $$;
 revoke execute on function public.lapsed_customers(int) from public, anon;
 grant execute on function public.lapsed_customers(int) to authenticated;
+
+-- Adisyon randevuya kendiliğinden bağlanır: randevu seçilmeden açılan adisyonda telefon, aynı berberin
+-- bugünkü onaylı ve adisyonsuz randevusuyla eşleşirse (saati en yakın olan) bağlanır. Takvimde "tamamlandı" görünür.
+create or replace function public.open_ticket(p_name text, p_phone text, p_consent boolean, p_items jsonb, p_appointment uuid default null, p_staff uuid default null)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare sid uuid; tid uuid; x jsonb; sv services; pr int; ap uuid := p_appointment;
+begin
+  if p_staff is not null and is_admin() then
+    select id into sid from staff where id = p_staff and active;
+    if sid is null then raise exception 'Berber bulunamadı'; end if;
+  else
+    sid := my_staff_id();
+  end if;
+  if sid is null then raise exception 'Çalışan hesabı bulunamadı'; end if;
+  if coalesce(trim(p_name), '') = '' then raise exception 'Müşteri adı gerekli'; end if;
+  if ap is not null and exists (select 1 from tickets where appointment_id = ap) then
+    raise exception 'Bu randevunun adisyonu zaten açılmış'; end if;
+  if jsonb_array_length(coalesce(p_items, '[]'::jsonb)) = 0 then raise exception 'En az bir hizmet seçin'; end if;
+  if ap is null and phone_key(p_phone) is not null then
+    select a.id into ap from appointments a
+      where a.staff_id = sid and a.day = salon_today() and a.status = 'approved'
+        and phone_key(a.phone) = phone_key(p_phone)
+        and not exists (select 1 from tickets t where t.appointment_id = a.id)
+      order by abs(extract(epoch from (a.at - (now() at time zone 'Europe/Istanbul')::time)))
+      limit 1;
+  end if;
+  insert into tickets(staff_id, appointment_id, customer_name, phone, consent)
+    values (sid, ap, trim(p_name), trim(coalesce(p_phone, '')), coalesce(p_consent, false))
+    returning id into tid;
+  for x in select * from jsonb_array_elements(p_items) loop
+    select * into sv from services where id = (x->>'service_id')::uuid;
+    if not found then raise exception 'Hizmet bulunamadı'; end if;
+    pr := coalesce((x->>'price')::int, sv.price);
+    if sv.price_max is null then pr := sv.price;
+    elsif pr < sv.price or pr > sv.price_max then raise exception '% fiyatı aralık dışında', sv.name; end if;
+    insert into ticket_items(ticket_id, service_name, list_price, price) values (tid, sv.name, pr, pr);
+  end loop;
+  return tid;
+end $$;

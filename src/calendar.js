@@ -6,7 +6,7 @@ const SNAP = 15;          // boş alana tıklayınca saat 15 dakikaya yuvarlanı
 
 export function calendar(host, opt) {
   // opt: { admin: bool, myStaff: id|null, ctx: () => ({ settings, services, staff }), notify: flash => void, changed: () => Promise }
-  const st = { view: 'gun', cur: new Date(), who: opt.myStaff || 'all', appts: [], edit: null, paid: new Set(), ns: new Map() };
+  const st = { view: 'gun', cur: new Date(), who: opt.myStaff || 'all', appts: [], edit: null, paid: new Set(), tk: new Map(), ns: new Map() };
   st.cur.setHours(0, 0, 0, 0);
 
   host.innerHTML = `
@@ -18,7 +18,7 @@ export function calendar(host, opt) {
     </div>
     <div id="cForm"></div>
     <div class="scroll"><div class="cal" id="cGrid"></div></div>
-    <p class="note">Boş bir saate dokunarak ya da sağ alttaki <b>+ Randevu</b> düğmesiyle randevu ekleyin; bir randevuya dokunarak düzenleyin veya silin. Kesikli çerçeveli olanlar onay bekleyen taleplerdir, üstü çizili olanlar gelmeyenlerdir.</p>`;
+    <p class="note">Boş bir saate dokunarak ya da sağ alttaki <b>+ Randevu</b> düğmesiyle randevu ekleyin; bir randevuya dokunarak düzenleyin veya silin. Kesikli çerçeveli: onay bekliyor · sarı: adisyon açık · yeşil ✓: tamamlandı · üstü çizili: gelmedi.</p>`;
 
   const range = () => {
     if (st.view === 'gun') return [new Date(st.cur)];
@@ -36,7 +36,9 @@ export function calendar(host, opt) {
     try { st.ns = new Map((await must(sb.rpc('noshow_counts'))).map(r => [r.key, r.n])); } catch { st.ns = new Map(); }
     try { st.debt = new Map((await must(sb.rpc('debt_keys'))).map(r => [r.key, r.debt])); } catch { st.debt = new Map(); }
     const ids = st.appts.map(x => x.id);
-    st.paid = new Set(ids.length ? (await must(sb.from('tickets').select('appointment_id').in('appointment_id', ids))).map(t => t.appointment_id) : []);
+    // Randevunun adisyonu: açık ya da kapalı. Kapalı = tamamlandı.
+    st.tk = new Map(ids.length ? (await must(sb.from('tickets').select('appointment_id,status').in('appointment_id', ids))).map(t => [t.appointment_id, t.status]) : []);
+    st.paid = new Set([...st.tk].filter(([, s]) => s === 'closed').map(([id]) => id));
   }
 
   function render() {
@@ -74,8 +76,8 @@ export function calendar(host, opt) {
           evs.map(x => {
             const li = c.lanes.findIndex(l => l.id === x.staff_id), n = c.lanes.length;
             const top = (toM(x.at) - a) * PX, ht = Math.max(x.duration * PX - 2, 18);
-            return `<button class="ev ${x.status} ${st.paid.has(x.id) ? 'paid' : ''}" data-ev="${x.id}" style="top:${top}px;height:${ht}px;left:calc(${li / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
-              <b>${esc(hm(x.at))}</b> ${esc(x.customer_name)}${dbOf(x.phone)}<small>${esc(x.service_name)}${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''}${x.status === 'pending' ? ' · onay bekliyor' : ''}${x.status === 'noshow' ? ' · gelmedi' : ''}${st.paid.has(x.id) ? ' · ödendi ✓' : ''}${x.status !== 'noshow' && nsOf(x.phone) ? ` · ⚠ ${nsOf(x.phone)} kez gelmedi` : ''}</small></button>`;
+            return `<button class="ev ${x.status} ${st.paid.has(x.id) ? 'paid' : st.tk.has(x.id) ? 'tkopen' : ''}" data-ev="${x.id}" style="top:${top}px;height:${ht}px;left:calc(${li / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
+              <b>${esc(hm(x.at))}</b> ${esc(x.customer_name)}${dbOf(x.phone)}<small>${esc(x.service_name)}${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''}${x.status === 'pending' ? ' · onay bekliyor' : ''}${x.status === 'noshow' ? ' · gelmedi' : ''}${st.paid.has(x.id) ? ' · tamamlandı ✓' : st.tk.has(x.id) ? ' · adisyon açık' : ''}${x.status !== 'noshow' && nsOf(x.phone) ? ` · ⚠ ${nsOf(x.phone)} kez gelmedi` : ''}</small></button>`;
           }).join('') + '</div>';
       }).join('');
   }
@@ -119,8 +121,8 @@ export function calendar(host, opt) {
         <button class="btn" type="submit">Kaydet</button>
         <button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Vazgeç</button>
         ${x && x.status === 'pending' && opt.admin ? '<button class="btn" type="button" id="aOk">Onayla</button>' : ''}
-        ${x && x.status === 'approved' && opt.admin && !st.paid.has(x.id) ? '<button class="btn" type="button" id="aPay" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button>' : ''}
-        ${x && x.status === 'approved' && x.day <= ds(new Date()) && !st.paid.has(x.id) ? '<button class="btn" type="button" id="aNo" style="background:#6b6b6b;color:#fff">Gelmedi</button>' : ''}
+        ${x && x.status === 'approved' && opt.admin && !st.tk.has(x.id) ? '<button class="btn" type="button" id="aPay" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button>' : ''}
+        ${x && x.status === 'approved' && x.day <= ds(new Date()) && !st.tk.has(x.id) ? '<button class="btn" type="button" id="aNo" style="background:#6b6b6b;color:#fff">Gelmedi</button>' : ''}
         ${x ? '<button class="btn" type="button" id="aDel" style="background:#c8202f;color:#fff">Randevuyu sil</button>' : ''}
       </div>
       <p class="err" id="aErr"></p>
@@ -260,5 +262,5 @@ export function calendar(host, opt) {
     const n = new Date(), m = Math.ceil((n.getHours() * 60 + n.getMinutes() + 1) / 30) * 30;
     if (m < 24 * 60) { $('aD').value = ds(n); $('aT').value = fromM(m); }
   }
-  return { reload, render, checkout, add, isPaid: id => st.paid.has(id) };
+  return { reload, render, checkout, add, isPaid: id => st.tk.has(id) };
 }

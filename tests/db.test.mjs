@@ -335,6 +335,17 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok(!!(await fails_('authenticated', MERT, `select * from lapsed_customers(45)`)), 'Personel listeyi göremez');
 }
 
+// Adisyon bugünkü randevuya kendiliğinden bağlanır
+{
+  const me = (await as('authenticated', MERT, `select my_staff_id() id`)).rows[0].id;
+  const today = (await db.query(`select salon_today()::text d`)).rows[0].d;
+  const a = (await as('authenticated', MERT, `select save_appointment(null,'Bağlanan Bey','0532 404 50 60',$1,$2,$3,'23:00',false) id`, [svc, me, today])).rows[0].id;
+  const t = (await as('authenticated', MERT, `select open_ticket('Bağlanan Bey','+90 532 404 50 60',false,$1) id`, [JSON.stringify([{ service_id: svc }])])).rows[0].id;
+  ok((await db.query(`select appointment_id from tickets where id=$1`, [t])).rows[0].appointment_id === a, 'Adisyon aynı telefonlu bugünkü randevuya bağlanır');
+  const t2 = (await as('authenticated', MERT, `select open_ticket('Bağlanan Bey','0532 404 50 60',false,$1) id`, [JSON.stringify([{ service_id: svc }])])).rows[0].id;
+  ok((await db.query(`select appointment_id from tickets where id=$1`, [t2])).rows[0].appointment_id === null, 'İkinci adisyon aynı randevuya bağlanmaz');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);
