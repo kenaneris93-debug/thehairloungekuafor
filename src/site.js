@@ -76,9 +76,9 @@ const trD = d => { const [y, m, g] = d.split('-').map(Number); return `${g} ${AY
 const stars = r => `<span class="stars" aria-label="5 üzerinden ${r} yıldız">${'★'.repeat(Math.round(r))}${'☆'.repeat(5 - Math.round(r))}</span>`;
 function renderReviews(mapUrl) {
   const R = REVIEWS, all = mapUrl || R.write;
-  $('rvSum').innerHTML = `<b class="big">${String(R.rating).replace('.', ',')}</b><div>${stars(R.rating)}<small>Google'da ${R.count} değerlendirme</small></div><span class="acts2"><a class="btn" href="${esc(all)}" target="_blank" rel="noopener" data-rev>Tümünü gör</a><a class="btn" href="${esc(R.write)}" target="_blank" rel="noopener" data-rev>Yorum yaz</a></span>`;
+  $('rvSum').innerHTML = `<b class="big">${String(R.rating).replace('.', ',')}</b><div>${stars(R.rating)}<small>Google puanımız</small></div><span class="acts2"><a class="btn" href="${esc(all)}" target="_blank" rel="noopener" data-rev>Tümünü gör</a><a class="btn" href="${esc(R.write)}" target="_blank" rel="noopener" data-rev>Yorum yaz</a></span>`;
   $('rvList').innerHTML = R.items.map(x => `<article class="rv"><header><span class="av">${esc(x.n[0])}</span><div><b>${esc(x.n)}</b><small>${trD(x.d)}</small></div>${stars(x.r)}</header><p>${esc(x.t)}</p>${x.rep ? `<div class="rep"><b>Salonun yanıtı</b><p>${esc(x.rep)}</p></div>` : ''}</article>`).join('');
-  $('rvSrc').textContent = `Yorumlar Google İşletme Profilimizden alınmıştır, puan ve sayı ${trD(R.asOf)} tarihlidir.`;
+  $('rvSrc').textContent = `Yorumlar Google İşletme Profilimizden alınmıştır, puan ${trD(R.asOf)} tarihlidir.`;
 }
 
 function renderSvcs() {

@@ -1030,3 +1030,30 @@ grant execute on function public.debt_list(), public.debt_keys(), public.pay_deb
 -- Gider kategorisi serbest yazılabilir (Yemek, Temizlik vb.)
 alter table public.expenses drop constraint if exists expenses_category_check;
 alter table public.expenses add constraint expenses_category_check check (length(trim(category)) between 1 and 40);
+
+-- Uzun süredir gelmeyenler: son gelişi p_days günden eski, ileri tarihli randevusu olmayan, son 1 yıl içinde gelmiş müşteriler
+create or replace function public.lapsed_customers(p_days int default 45)
+returns table(key text, name text, phone text, consent boolean, visits int, last_visit timestamptz, days int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+  with t as (
+    select phone_key(x.phone) k, x.customer_name nm, x.phone ph, x.consent cs, x.closed_at ts
+      from tickets x where x.status = 'closed' and x.customer_name <> 'Silinmiş müşteri'
+  ), g as (
+    select t.k, (array_agg(t.nm order by t.ts desc))[1] nm, (array_agg(t.ph order by t.ts desc))[1] ph,
+           (array_agg(t.cs order by t.ts desc))[1] cs, count(*)::int n, max(t.ts) last_ts
+      from t where t.k is not null group by t.k
+  )
+  select g.k, g.nm, g.ph, g.cs, g.n, g.last_ts, (salon_today() - (g.last_ts at time zone 'Europe/Istanbul')::date)::int
+    from g
+    where g.last_ts < now() - make_interval(days => greatest(coalesce(p_days, 45), 1))
+      and g.last_ts > now() - interval '365 days'
+      and not exists (select 1 from appointments a where phone_key(a.phone) = g.k
+                        and a.status in ('pending','approved') and a.day >= salon_today())
+    order by g.last_ts desc
+    limit 200;
+end $$;
+revoke execute on function public.lapsed_customers(int) from public, anon;
+grant execute on function public.lapsed_customers(int) to authenticated;

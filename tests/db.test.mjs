@@ -323,6 +323,18 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok((await as('authenticated', ADMIN, `select * from debt_list() where key='5328887766'`)).rows.length === 0, 'Borç bitince listeden çıkar');
 }
 
+// Uzun süredir gelmeyenler
+{
+  const items = JSON.stringify([{ service_id: svc }]);
+  const t = (await as('authenticated', MERT, `select open_ticket('Eski Müşteri','0532 101 20 30',true,$1) id`, [items])).rows[0].id;
+  await as('authenticated', ADMIN, `select close_ticket($1,'Nakit','[]')`, [t]);
+  ok((await as('authenticated', ADMIN, `select * from lapsed_customers(45) where key='5321012030'`)).rows.length === 0, 'Yeni gelen müşteri listede yok');
+  await db.query(`update tickets set closed_at = now() - interval '60 days' where id=$1`, [t]);
+  const r = (await as('authenticated', ADMIN, `select * from lapsed_customers(45) where key='5321012030'`)).rows[0];
+  ok(r && r.days >= 59 && r.consent === true, '60 gündür gelmeyen listede');
+  ok(!!(await fails_('authenticated', MERT, `select * from lapsed_customers(45)`)), 'Personel listeyi göremez');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

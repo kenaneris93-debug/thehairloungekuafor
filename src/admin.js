@@ -61,6 +61,18 @@ async function load() {
 
 // ---------- Müşteriler ----------
 let custs = [], custKey = null;
+// Uzun süredir gelmeyenler: hazır WhatsApp mesajıyla geri çağırma
+let lpDays = 45;
+const lpMsg = c => `Merhaba ${hitap(c.name)}, sizi bir süredir göremedik. Müsait olduğunuzda yeni randevunuzu buradan alabilirsiniz: https://thehairloungekuafor.com/#randevu The Hair Lounge`;
+async function loadLapsed() {
+  $('lpDays').innerHTML = [30, 45, 60, 90].map(d => `<button class="chip" data-lp="${d}" aria-pressed="${d === lpDays}">${d} gün</button>`).join('');
+  try {
+    const L = await must(sb.rpc('lapsed_customers', { p_days: lpDays }));
+    $('lpInfo').textContent = L.length ? `${lpDays} günden uzun süredir gelmeyen ve ileri tarihli randevusu olmayan ${L.length} müşteri (son 1 yıl). Mesajı siz gönderirsiniz.` : `${lpDays} günden uzun süredir gelmeyen müşteri yok.`;
+    $('lpList').innerHTML = L.map(c => `<div class="dbt"><div><b>${esc(c.name)}</b>${bt(c.phone)}<br><span class="note">${esc(c.phone)} · ${c.visits} geliş · son geliş ${c.days} gün önce</span></div>
+      ${c.consent ? `<a class="btn sm" style="background:#1c9e4f;color:#fff" href="${wa(c.phone, lpMsg(c))}" target="_blank" rel="noopener">WhatsApp</a>` : '<span class="note">Mesaj izni yok</span>'}</div>`).join('');
+  } catch (err) { $('lpList').innerHTML = `<p class="err">${esc(errText(err))}</p>`; }
+}
 let debts = [];
 function renderDebts() {
   $('debtBox').hidden = !debts.length;
@@ -70,6 +82,7 @@ function renderDebts() {
     <div class="dpay"><input type="text" inputmode="numeric" value="${d.debt}" data-damt="${esc(d.key)}" aria-label="${esc(d.name)} tahsil edilen tutar"><button class="btn sm" data-dpay="${esc(d.key)}" data-pay="Nakit">Nakit</button><button class="btn sm" data-dpay="${esc(d.key)}" data-pay="Kart">Kart</button></div></div>`).join('');
 }
 async function loadCustomers() {
+  loadLapsed();
   try { debts = await must(sb.rpc('debt_list')); renderDebts(); } catch (err) { $('debtMsg').textContent = errText(err); }
   try {
     custs = await must(sb.rpc('customer_list', { p_q: $('mQ').value }));
@@ -360,6 +373,8 @@ function bind() {
       try { await must(sb.from('expenses').delete().eq('id', x.id)); } catch (err) { flash = { title: 'Gider silinemedi', note: errText(err), err: true }; }
       await refresh(); return;
     }
+    const lp = e.target.closest('[data-lp]');
+    if (lp) { lpDays = +lp.dataset.lp; return loadLapsed(); }
     const dp = e.target.closest('[data-dpay]');
     if (dp) {
       const d = debts.find(x => x.key === dp.dataset.dpay); if (!d) return;
