@@ -47,6 +47,7 @@ async function load() {
     must(sb.from('appointments').select('*').eq('status', 'noshow').eq('day', today).order('at')),
     must(sb.rpc('noshow_counts')),
   ]);
+  D.cats = [...new Set((await must(sb.from('expenses').select('category').gte('day', addD(today, -120)).order('created_at', { ascending: false }).limit(300))).map(x => x.category))];
   D.debt = new Map((await must(sb.rpc('debt_keys'))).map(r => [r.key, r.debt]));
   D.cx = [...cxToday.map(a => ({ a, kind: 'iptal' })), ...nsToday.map(a => ({ a, kind: 'gelmedi' }))];
   D.ns = new Map(nsc.map(r => [r.key, r.n]));
@@ -184,6 +185,12 @@ function weekText(w) {
     ...(w.debt || w.debt_in || w.debt_open ? [`Borç: bu hafta yazılan ${tl(w.debt)}, tahsil edilen ${tl(w.debt_in)}, toplam açık ${tl(w.debt_open)}`] : []),
     `Kalan: ${tl(w.net)}`, `Kasadaki nakit (nakit ciro − nakit gider): ${tl(w.cash_net)}`].join('\n');
 }
+// Gider kategorileri: sabitler + daha önce elle yazılanlar (seçim listesinde "Kendim yazayım"dan önce)
+function addCat(c) {
+  const sel = $('exC');
+  if (!c || [...sel.options].some(o => o.value === c)) return;
+  const o = document.createElement('option'); o.textContent = c; sel.insertBefore(o, sel.querySelector('[value="__yaz"]'));
+}
 function renderKasa() {
   const r = D.dayRep, c = D.closing;
   $('dayBox').innerHTML = `<div class="dh"><div><h3>Bugün · ${esc(kisaT(D.today))}</h3><p class="note" style="margin:2px 0 0">${c ? `Gün kapatıldı (${esc(fmtT(c.closed_at))}). Bu güne adisyon ve gider eklenemez.` : 'Gün sonunda kasayı sayıp günü kapatın.'}</p></div>
@@ -210,6 +217,7 @@ function renderKasa() {
 
   $('exList').innerHTML = D.expenses.length ? '<div class="scroll"><table>' + D.expenses.map(e => `<tr><td style="white-space:nowrap">${esc(kisaT(e.day))}</td><td>${esc(e.category)}${e.note ? `<br><span class="note">${esc(e.note)}</span>` : ''}</td><td class="n">${tl(e.amount)}<br><span class="note">${e.pay}</span></td><td><button class="x" data-delex="${e.id}" aria-label="Gideri sil">✕</button></td></tr>`).join('') + `<tr><th colspan="2">Toplam</th><th class="n">${tl(D.expenses.reduce((a, e) => a + e.amount, 0))}</th><th></th></tr></table></div>` : '<p class="empty">Bu hafta gider girilmedi.</p>';
   if (!$('exD').value) { $('exD').value = D.today; $('exD').max = D.today; }
+  (D.cats || []).forEach(addCat);
 }
 
 function renderSettings() {
@@ -448,13 +456,17 @@ function bind() {
     busyTk = false;
   };
   $('aTk').addEventListener('submit', e => { e.preventDefault(); openTk(null); });
+  $('exC').addEventListener('change', () => { const y = $('exC').value === '__yaz'; $('exCx').hidden = !y; if (y) $('exCx').focus(); });
   $('exF').addEventListener('submit', async e => {
     e.preventDefault();
     const pay = e.submitter?.dataset.exp || 'Nakit', amount = num($('exA').value), msg = t => { $('exMsg').textContent = t; };
     if (!amount) return msg('Tutarı girin.');
     try {
-      await must(sb.from('expenses').insert({ amount, category: $('exC').value, note: $('exN').value.trim(), pay, day: $('exD').value || D.today }));
-      $('exA').value = ''; $('exN').value = ''; msg(`${$('exC').value} ${tl(amount)} (${pay}) eklendi.`);
+      const cat = $('exC').value === '__yaz' ? $('exCx').value.trim() : $('exC').value;
+      if (!cat) { msg('Gider adını yazın (örn. Yemek).'); $('exCx').focus(); return; }
+      await must(sb.from('expenses').insert({ amount, category: cat, note: $('exN').value.trim(), pay, day: $('exD').value || D.today }));
+      $('exA').value = ''; $('exN').value = ''; msg(`${cat} ${tl(amount)} (${pay}) eklendi.`);
+      if ($('exC').value === '__yaz') { addCat(cat); $('exC').value = cat; $('exCx').value = ''; $('exCx').hidden = true; }
       document.activeElement?.blur?.(); await refresh();
     } catch (err) { msg('Eklenemedi: ' + errText(err)); }
   });

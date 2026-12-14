@@ -1026,3 +1026,7 @@ end $$;
 
 revoke execute on function public.debt_list(), public.debt_keys(), public.pay_debt(text, int, text), public.revenue_report(timestamptz, timestamptz) from public, anon;
 grant execute on function public.debt_list(), public.debt_keys(), public.pay_debt(text, int, text), public.revenue_report(timestamptz, timestamptz) to authenticated;
+
+-- Gider kategorisi serbest yazılabilir (Yemek, Temizlik vb.)
+alter table public.expenses drop constraint if exists expenses_category_check;
+alter table public.expenses add constraint expenses_category_check check (length(trim(category)) between 1 and 40);
