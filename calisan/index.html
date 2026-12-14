@@ -2,6 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
+<script>window.__thlErr='';addEventListener('error',function(e){if(!window.__thlErr){var t=e.target;window.__thlErr=(t&&t!==window&&(t.src||t.href))?('dosya: '+(t.src||t.href)):(e.message||'hata')}},true);addEventListener('unhandledrejection',function(e){if(!window.__thlErr)window.__thlErr='istek: '+((e.reason&&e.reason.message)||e.reason)});</script>
 <script>/* Güncelleme sonrası eski dosya istenirse sayfayı bir kez yenile */addEventListener('error',function(e){var t=e.target,u=t&&(t.src||t.href)||'';if(u.indexOf('/assets/')>-1&&!sessionStorage.getItem('thl-rl')){sessionStorage.setItem('thl-rl','1');location.reload()}},true);addEventListener('vite:preloadError',function(){if(!sessionStorage.getItem('thl-rl')){sessionStorage.setItem('thl-rl','1');location.reload()}});addEventListener('load',function(){setTimeout(function(){sessionStorage.removeItem('thl-rl')},8000)});</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Çalışan paneli</title>
@@ -21,6 +22,7 @@
   <div class="views"><button class="btn sm" id="out" hidden style="background:#fff;color:#111">Çıkış</button></div>
 </header>
 <main class="band pane"><div class="wrap" id="root"><p class="loading">Yükleniyor…</p></div></main>
+<script>/* 15 sn sonra hâlâ "Yükleniyor" ise nerede takıldığını göster */setTimeout(function(){var r=document.getElementById('root');if(!r||!r.querySelector('.loading'))return;var s=window.__thlStep||'dosyalar';var m={dosyalar:'Sayfanın dosyaları yüklenemedi.',oturum:'Giriş bilgisi kontrol edilemedi (sunucuya ulaşılamıyor).',yetki:'Yetki kontrolü cevap vermedi (sunucuya ulaşılamıyor).'};r.innerHTML='<div class="box login"><h3>Sayfa açılamadı</h3><p>'+(m[s]||s)+'</p><p class="note">Kod: '+s+' · '+String(window.__thlErr).replace(/[<>]/g,'').slice(0,160)+' · '+navigator.userAgent.replace(/[<>]/g,'').slice(0,90)+'</p><button class="btn" onclick="location.replace(location.pathname+\'?v=\'+Date.now())">Yeniden dene</button></div>'},15000);</script>
 <template id="ui">
   <div class="ptitle"><h1>Merhaba, <span id="me"></span></h1></div>
   <div id="pushHost"></div>

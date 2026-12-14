@@ -539,7 +539,9 @@ async function refresh() {
 
 (async () => {
   if (!configured) return notConfigured(root);
+  window.__thlStep = 'oturum';
   const session = await requireLogin(root, 'Yönetim girişi');
+  window.__thlStep = 'yetki';
   $('out').hidden = false; $('out').onclick = logout; passwordButton($('out').parentElement); panelSwitch($('out').parentElement);
   const adm = await sb.from('admins').select('user_id').eq('user_id', session.user.id).maybeSingle();
   if (!adm.data) {

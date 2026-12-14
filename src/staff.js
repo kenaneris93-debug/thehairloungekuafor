@@ -110,7 +110,9 @@ async function refresh() {
 
 (async () => {
   if (!configured) return notConfigured(root);
+  window.__thlStep = 'oturum';
   await requireLogin(root, 'Çalışan girişi');
+  window.__thlStep = 'yetki';
   $('out').hidden = false; $('out').onclick = logout; passwordButton($('out').parentElement); panelSwitch($('out').parentElement);
   const { data: sid, error } = await sb.rpc('claim_staff');
   if (error || !sid) {
