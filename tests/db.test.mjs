@@ -361,6 +361,28 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok((await db.query(`select count(*)::int c from tickets where id=$1`, [t])).rows[0].c === 0, 'Yönetim kapalı adisyonu siler');
 }
 
+// Avans
+{
+  const mert = (await db.query(`select id from staff where name='Mert'`)).rows[0].id;
+  const emre = (await db.query(`select id from staff where name='Emre'`)).rows[0].id;
+  ok(!!(await fails_('authenticated', MERT, `insert into advances(staff_id, amount) values ($1, 500)`, [mert])), 'Çalışan kendine avans yazamaz');
+  await as('authenticated', ADMIN, `insert into advances(staff_id, amount, note) values ($1, 1000, 'kira'), ($2, 700, '')`, [mert, emre]);
+  await as('authenticated', ADMIN, `insert into advances(staff_id, amount, pay) values ($1, 300, 'Kart')`, [mert]);
+  const mine = (await as('authenticated', MERT, `select staff_id, amount from advances`)).rows;
+  ok(mine.length === 2 && mine.every(r => r.staff_id === mert), 'Çalışan sadece kendi avanslarını görür');
+  ok((await as('authenticated', ADMIN, `select count(*)::int c from advances`)).rows[0].c === 3, 'Yönetici tüm avansları görür');
+  ok((await as('anon', null, `select count(*)::int c from advances`).catch(() => ({ rows: [{ c: 0 }] }))).rows[0].c === 0, 'Ziyaretçi avans göremez');
+  const before = (await as('authenticated', ADMIN, `select period_report(salon_today(), salon_today()) r`)).rows[0].r;
+  ok(before.adv_total === 2000 && before.adv_cash === 1700 && before.adv_card === 300, 'Raporda avans toplamı doğru');
+  const ms = before.staff.find(x => x.id === mert);
+  ok(ms && ms.adv === 1300, 'Raporda berber bazında avans doğru');
+  ok(before.cash_net === before.cash - before.exp_cash - 1700 && before.net === before.total - before.exp_total - 2000, 'Avans kasadan ve netten düşülür');
+  const del = (await as('authenticated', MERT, `delete from advances returning id`)).rows;
+  ok(del.length === 0, 'Çalışan avans silemez');
+  await as('authenticated', ADMIN, `delete from advances`);
+  ok((await db.query(`select count(*)::int c from advances`)).rows[0].c === 0, 'Yönetici avans siler');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

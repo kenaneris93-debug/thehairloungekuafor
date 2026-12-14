@@ -74,6 +74,27 @@
         <p class="note" id="tMsg">Müşteri hemen ödüyorsa "Aç ve kapat" düğmelerini kullanın; ciroya o anda işlenir.</p>
       </form>
     </div><div id="pendBox" class="box" style="margin-bottom:24px"><h3>Onay bekleyen randevular</h3><div id="pend"></div></div><div id="openBox" class="box" style="margin-bottom:24px"><h3>Açık adisyonlar</h3><div id="allOpen"></div></div><div id="cxBox" class="box" style="margin-bottom:24px" hidden><h3>Bugün iptal edilenler ve gelmeyenler</h3><div id="cxList"></div></div><div id="msgs"></div><div class="box" style="margin-bottom:24px"><h3>Takvim</h3><div id="calHost"></div></div><div class="box"><h3>Yaklaşan onaylı randevular</h3><div id="upc"></div></div></section>
+  <section id="t-avans" hidden>
+    <div class="grid2" style="margin-bottom:24px">
+      <div class="box"><h3>Avans ver</h3>
+        <form id="avF" class="exf">
+          <div class="grid2" style="gap:0 12px">
+            <div><label for="avS">Çalışan</label><select id="avS" required></select></div>
+            <div><label for="avA">Tutar (₺)</label><input id="avA" inputmode="numeric" placeholder="Örn. 2.000" required autocomplete="off"></div>
+            <div><label for="avN">Not (isteğe bağlı)</label><input id="avN" maxlength="200" placeholder="Örn. kira için" autocomplete="off"></div>
+            <div><label for="avD">Tarih</label><input id="avD" type="date" required></div>
+          </div>
+          <div class="paybar" style="margin-top:12px"><button class="btn" type="submit" data-av="Nakit">Ekle · Nakit</button><button class="btn" type="submit" data-av="Kart">Ekle · Kart</button></div>
+          <p class="note" id="avMsg">Kasadan verilen avans kasadaki nakitten düşülür. Çalışan kendi avanslarını kendi panelinde görür.</p>
+        </form>
+      </div>
+      <div class="box"><div class="dh"><h3>Aylık avans</h3><div class="wnav"><button class="chip" data-avm="-1" aria-label="Önceki ay">‹</button><span id="avMon"></span><button class="chip" data-avm="1" aria-label="Sonraki ay">›</button></div></div>
+        <div id="avTot"></div>
+        <p class="note" style="margin-top:10px">Ay sonunda maaşı öderken, avansları düşüp <b>yalnızca kalan maaşı</b> "Maaş ve prim" gideri olarak girin. Yoksa aynı para iki kez gider yazılır.</p>
+      </div>
+    </div>
+    <div class="box"><h3>Avans listesi</h3><div class="scroll" id="avList"></div><p class="err" id="avErr"></p></div>
+  </section>
   <section id="t-musteri" hidden>
     <div class="box" id="debtBox" style="margin-bottom:24px" hidden><h3>Borç defteri</h3><p class="note" id="debtSum" style="margin:0 0 6px"></p><div id="debtList"></div><p class="err" id="debtMsg"></p></div>
     <div class="box" style="margin-bottom:24px"><h3>Müşteriler</h3>

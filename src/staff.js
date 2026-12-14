@@ -5,6 +5,7 @@ import './panel.css';
 const root = $('root');
 let debtSet = new Set(), cp = 'gun';
 const bt = ph => debtSet.has(phoneKey(ph)) ? debtTag(null, tl) : '';
+let advs = [];
 let me = null, services = [], tickets = [], appts = [], picked = [], fromAppt = null, settings = null, staffAll = [], cal = null;
 
 async function load() {
@@ -18,6 +19,9 @@ async function load() {
     must(sb.from('settings').select('hours,addr').eq('id', 1).single()),
     must(sb.from('staff').select('id,name,active').order('sort')),
   ]);
+  // Kendi avanslarım: bu ay ve geçen ay (RLS: çalışan yalnızca kendi kayıtlarını görür)
+  const n = new Date(), pm = ds(new Date(n.getFullYear(), n.getMonth() - 1, 1));
+  try { advs = await must(sb.from('advances').select('id,day,amount,pay,note').eq('staff_id', me.id).gte('day', pm).order('day', { ascending: false })); } catch { advs = []; }
   try { debtSet = new Set((await must(sb.rpc('debt_keys'))).map(r => r.key)); } catch { debtSet = new Set(); }
   const used = new Set(tk.map(t => t.appointment_id).filter(Boolean));
   services = sv; tickets = tk; appts = ap.filter(a => !used.has(a.id)); settings = se; staffAll = sa;
@@ -51,6 +55,11 @@ function render() {
     cl.map(t => `<tr><td style="white-space:nowrap">${esc(fmtT(t.closed_at))}</td><td>${esc(t.customer_name)}</td><td>${esc(t.ticket_items.map(i => i.service_name).join(', '))}</td><td class="n">${tl(sum(t))}<br><span class="note">${esc(t.pay || '')}</span></td></tr>`).join('') +
     `<tr><td colspan="3"><b>Toplam (${cl.length} adisyon)</b></td><td class="n"><b>${tl(cl.reduce((a, t) => a + sum(t), 0))}</b></td></tr></table></div>`
     : `<p class="empty">${CP.find(x => x[0] === cp)[1]} kapanan adisyonun yok.</p>`;
+  const thisM = ds(new Date()).slice(0, 7), mName = m => new Date(m + '-01T12:00').toLocaleDateString('tr-TR', { month: 'long' });
+  const cur = advs.filter(a => a.day.startsWith(thisM)), prev = advs.filter(a => !a.day.startsWith(thisM)), tot = a => a.reduce((x, y) => x + y.amount, 0);
+  $('myAdv').innerHTML = `<div class="kpis" style="margin:6px 0 10px"><div class="kpi hi"><span>${mName(thisM)} avansım</span><b>${tl(tot(cur))}</b><span>${cur.length} kayıt</span></div>${prev.length ? `<div class="kpi"><span>${mName(prev[0].day.slice(0, 7))}</span><b>${tl(tot(prev))}</b><span>${prev.length} kayıt</span></div>` : ''}</div>` +
+    (cur.length ? '<div class="scroll"><table><tr><th>Tarih</th><th>Not</th><th class="n">Tutar</th></tr>' + cur.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td>${esc(a.note || '')}</td><td class="n">${tl(a.amount)}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Bu ay avans almadın.</p>') +
+    '<p class="note" style="margin-top:8px">Avansları yönetim yazar. Yanlış bir kayıt görürsen yönetime söyle.</p>';
   const op = tickets.filter(t => t.status === 'open');
   $('myOpen').innerHTML = op.length ? op.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">Açık · ${fmtT(t.opened_at)}</span></header><ul>${t.ticket_items.map(i => `<li>${esc(i.service_name)} – ${tl(i.price)}</li>`).join('')}</ul><div class="tot" style="margin:0"><span>Toplam</span><span class="price">${tl(sum(t))}</span></div><p class="note" style="margin:6px 0 0">Kapatılması için yönetimde bekliyor.</p></div>`).join('') : '<p class="empty">Açık adisyonun yok.</p>';
 }

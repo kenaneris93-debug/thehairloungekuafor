@@ -21,6 +21,11 @@ const closedFlash = (t, pay) => {
 };
 const bt = ph => { const k = phoneKey(ph); return k && D.debt?.has(k) ? debtTag(D.debt.get(k), tl) : ''; };
 let clDay = null, edTk = null;
+// Avans: gösterilen ay (YYYY-MM)
+let avMon = ds(new Date()).slice(0, 7);
+const monEnd = m => { const [y, mo] = m.split('-').map(Number); return ds(new Date(y, mo, 0)); };
+const monShift = (m, n) => { const [y, mo] = m.split('-').map(Number); const x = new Date(y, mo - 1 + n, 1); return ds(x).slice(0, 7); };
+const monName = m => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' }); };
 const clash = a => D.approved.some(x => x.staff_id === a.staff_id && x.day === a.day && x.id !== a.id && toM(a.at) < toM(x.at) + x.duration && toM(x.at) < toM(a.at) + a.duration);
 
 async function load() {
@@ -49,6 +54,7 @@ async function load() {
     must(sb.from('appointments').select('*').eq('status', 'noshow').eq('day', today).order('at')),
     must(sb.rpc('noshow_counts')),
   ]);
+  D.adv = await must(sb.from('advances').select('*').gte('day', avMon + '-01').lte('day', monEnd(avMon)).order('day', { ascending: false }).order('created_at', { ascending: false }));
   D.cats = [...new Set((await must(sb.from('expenses').select('category').gte('day', addD(today, -120)).order('created_at', { ascending: false }).limit(300))).map(x => x.category))];
   D.debt = new Map((await must(sb.rpc('debt_keys'))).map(r => [r.key, r.debt]));
   D.cx = [...cxToday.map(a => ({ a, kind: 'iptal' })), ...nsToday.map(a => ({ a, kind: 'gelmedi' }))];
@@ -143,10 +149,10 @@ function renderTkPrices() {
 }
 
 function render() {
-  const T = [['randevu', 'Randevular', D.msgs.length + D.pending.length], ['ciro', 'Ciro'], ['musteri', 'Müşteriler'], ['ayar', 'Ayarlar']];
+  const T = [['randevu', 'Randevular', D.msgs.length + D.pending.length], ['ciro', 'Ciro'], ['avans', 'Avans'], ['musteri', 'Müşteriler'], ['ayar', 'Ayarlar']];
   $('tabs').innerHTML = T.map(([k, l, n]) => `<button class="chip" data-tab="${k}" aria-pressed="${tab === k}">${l}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   for (const [k] of T) $('t-' + k).hidden = tab !== k;
-  $('fabs').hidden = tab === 'ayar';
+  $('fabs').hidden = tab === 'ayar' || tab === 'avans';
   $('openBox').hidden = !D.open.length;
   const f = flash;
   $('flash').innerHTML = !f ? '' : f.text
@@ -185,6 +191,7 @@ function render() {
   if (!clDay) { $('clDay').value = ds(new Date()); $('clDay').max = ds(new Date()); }
 
   renderKasa();
+  renderAdv();
   $('msgs').innerHTML = D.msgs.length ? `<div class="box" style="margin-bottom:24px;border-color:#1c9e4f"><h3>Gönderilecek WhatsApp mesajları <span class="badge">${D.msgs.length}</span></h3><p class="note" style="margin:0 0 10px">Personelin yazdığı, değiştirdiği veya iptal ettiği randevular. Salon telefonundan gönderin.</p>` +
     D.msgs.map(({ a, kind }) => `<div class="tk"><header><b>${esc(a.customer_name)}</b><span class="tag">${kind === 'iptal' ? 'İptal bilgisi' : 'Randevu bilgisi'}</span></header><p style="margin:6px 0" class="note">${esc(fmtD(a.day))} ${esc(hm(a.at))} · ${esc(a.service_name)} · ${esc(stName(a.staff_id))} · ${esc(a.phone)}</p><div class="row"><a class="btn wa sm" data-wa1="${a.id}" data-wkind="${kind}" href="${esc(wa(a.phone, kind === 'iptal' ? cxMsg(a) : okMsg(a)))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a><button class="btn ghost sm" style="color:var(--ink)" data-waskip="${a.id}" data-wkind="${kind}">Gönderme</button></div></div>`).join('') + '</div>' : '';
   $('upc').innerHTML = D.approved.length ? '<div class="scroll"><table><tr><th>Gün</th><th>Saat</th><th>Müşteri</th><th>Hizmet</th><th>Berber</th><th></th></tr>' + D.approved.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td class="n">${esc(hm(a.at))}</td><td>${esc(a.customer_name)}<br><span class="note">${esc(a.phone)}</span></td><td>${esc(a.service_name)}</td><td>${esc(stName(a.staff_id))}</td><td style="white-space:nowrap">${D.paid.has(a.id) ? (D.tkSt.get(a.id) === 'closed' ? '<span class="tag">Tamamlandı ✓</span>' : '<span class="tag">Adisyon açık</span>') : `<button class="btn sm" data-coa="${a.id}" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button> <button class="x" data-cancel="${a.id}" aria-label="Randevuyu iptal et">✕</button>`}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Onaylı randevu yok.</p>';
@@ -199,8 +206,9 @@ function weekText(w) {
     `Salon cirosu: ${tl(w.total)} (nakit ${tl(w.cash)}, kart ${tl(w.card)}) · ${w.tickets} adisyon`,
     ...w.staff.filter(x => x.total > 0).map(x => `${ilk(x.name)}: ${tl(x.total)} (${x.tickets} adisyon)`),
     `Gider: ${tl(w.exp_total)}${w.exp_by_cat.length ? ' (' + w.exp_by_cat.map(c => `${c.category} ${tl(c.total)}`).join(', ') + ')' : ''}`,
+    ...(w.adv_total ? [`Avans: ${tl(w.adv_total)} (${w.staff.filter(x => x.adv > 0).map(x => `${ilk(x.name)} ${tl(x.adv)}`).join(', ')})`] : []),
     ...(w.debt || w.debt_in || w.debt_open ? [`Borç: bu hafta yazılan ${tl(w.debt)}, tahsil edilen ${tl(w.debt_in)}, toplam açık ${tl(w.debt_open)}`] : []),
-    `Kalan: ${tl(w.net)}`, `Kasadaki nakit (nakit ciro − nakit gider): ${tl(w.cash_net)}`].join('\n');
+    `Kalan: ${tl(w.net)}`, `Kasadaki nakit (nakit ciro − nakit gider − nakit avans): ${tl(w.cash_net)}`].join('\n');
 }
 // Gider kategorileri: sabitler + daha önce elle yazılanlar (seçim listesinde "Kendim yazayım"dan önce)
 function addCat(c) {
@@ -224,7 +232,7 @@ function renderKasa() {
   const r = D.dayRep, c = D.closing;
   $('dayBox').innerHTML = `<div class="dh"><div><h3>Bugün · ${esc(kisaT(D.today))}</h3><p class="note" style="margin:2px 0 0">${c ? `Gün kapatıldı (${esc(fmtT(c.closed_at))}). Bu güne adisyon ve gider eklenemez.` : 'Gün sonunda kasayı sayıp günü kapatın.'}</p></div>
     ${c ? `<button class="btn ghost sm" style="color:var(--ink)" data-reopen>Günü yeniden aç</button>` : `<button class="btn" data-closeday>Günü kapat</button>`}</div>
-    <div class="kpis" style="margin:14px 0 0"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon</span></div><div class="kpi"><span>Nakit</span><b>${tl(r.cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(r.card)}</b></div><div class="kpi"><span>Gider</span><b>${tl(r.exp_total)}</b></div><div class="kpi hi"><span>Kasada olması gereken nakit</span><b>${tl(r.cash_net)}</b></div></div>
+    <div class="kpis" style="margin:14px 0 0"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon</span></div><div class="kpi"><span>Nakit</span><b>${tl(r.cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(r.card)}</b></div><div class="kpi"><span>Gider</span><b>${tl(r.exp_total)}</b>${r.adv_total ? `<span>+ avans ${tl(r.adv_total)}</span>` : ''}</div><div class="kpi hi"><span>Kasada olması gereken nakit</span><b>${tl(r.cash_net)}</b></div></div>
     ${r.debt || r.debt_in ? `<p class="note" style="margin:10px 0 0">Bugün borç yazılan: <b>${tl(r.debt)}</b> (ciroda var, kasada yok) · Bugün tahsil edilen borç: <b>${tl(r.debt_in)}</b> (kasada var)</p>` : ''}
     ${D.open.length && !c ? `<p class="warn" style="margin:12px 0 0">${D.open.length} açık adisyon var. Günü kapatmadan önce Randevular sekmesinden kapatın.</p>` : ''}`;
 
@@ -235,7 +243,7 @@ function renderKasa() {
     <p class="note" style="margin:2px 0 12px">${thisWk ? 'Bu hafta, şu ana kadar. Rapor her Cumartesi 23:30\'da telefonunuza bildirim olarak gelir.' : 'Geçmiş hafta.'}</p>
     <div class="wsum">
       <div><span>Salon cirosu</span><b>${tl(w.total)}</b><small>nakit ${tl(w.cash)} · kart ${tl(w.card)} · ${w.tickets} adisyon${pct !== null ? ` · geçen haftaya göre <b class="${pct >= 0 ? 'up' : 'down'}">${pct >= 0 ? '+' : ''}${pct}%</b>` : ''}</small></div>
-      <div><span>Gider</span><b>${tl(w.exp_total)}</b><small>${w.exp_by_cat.map(c => `${esc(c.category)} ${tl(c.total)}`).join(' · ') || 'Gider girilmedi'}</small></div>
+      <div><span>Gider</span><b>${tl(w.exp_total)}</b><small>${w.exp_by_cat.map(c => `${esc(c.category)} ${tl(c.total)}`).join(' · ') || 'Gider girilmedi'}${w.adv_total ? ` · <b>Avans ${tl(w.adv_total)}</b>` : ''}</small></div>
       <div class="hi"><span>Kalan</span><b>${tl(w.net)}</b><small>Kasadaki nakit: ${tl(w.cash_net)}</small></div>
     </div>
     ${w.debt || w.debt_in || w.debt_open ? `<p class="note">Bu hafta borç yazılan ${tl(w.debt)} · tahsil edilen ${tl(w.debt_in)} · <b class="down">toplam açık borç ${tl(w.debt_open)}</b></p>` : ''}
@@ -247,6 +255,19 @@ function renderKasa() {
   $('exList').innerHTML = D.expenses.length ? '<div class="scroll"><table>' + D.expenses.map(e => `<tr><td style="white-space:nowrap">${esc(kisaT(e.day))}</td><td>${esc(e.category)}${e.note ? `<br><span class="note">${esc(e.note)}</span>` : ''}</td><td class="n">${tl(e.amount)}<br><span class="note">${e.pay}</span></td><td><button class="x" data-delex="${e.id}" aria-label="Gideri sil">✕</button></td></tr>`).join('') + `<tr><th colspan="2">Toplam</th><th class="n">${tl(D.expenses.reduce((a, e) => a + e.amount, 0))}</th><th></th></tr></table></div>` : '<p class="empty">Bu hafta gider girilmedi.</p>';
   if (!$('exD').value) { $('exD').value = D.today; $('exD').max = D.today; }
   (D.cats || []).forEach(addCat);
+}
+
+function renderAdv() {
+  const act = D.staff.filter(x => x.active), cur = $('avS').value;
+  $('avS').innerHTML = '<option value="">Çalışan seçin</option>' + act.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  if (!$('avD').value) { $('avD').value = D.today; $('avD').max = D.today; }
+  $('avMon').textContent = monName(avMon);
+  document.querySelector('[data-avm="1"]').disabled = avMon >= D.today.slice(0, 7);
+  const A = D.adv || [], tot = A.reduce((a, x) => a + x.amount, 0);
+  const per = D.staff.filter(s => s.active || A.some(x => x.staff_id === s.id)).map(s => ({ n: s.name, v: A.filter(x => x.staff_id === s.id).reduce((a, x) => a + x.amount, 0), k: A.filter(x => x.staff_id === s.id).length }));
+  $('avTot').innerHTML = `<div class="kpis" style="margin:10px 0"><div class="kpi hi"><span>${esc(monName(avMon))} toplam avans</span><b>${tl(tot)}</b><span>${A.length} kayıt</span></div></div>` +
+    per.map(p => `<div class="dbt"><div><b>${esc(ilk(p.n))}</b><br><span class="note">${p.k} avans</span></div><b>${tl(p.v)}</b></div>`).join('');
+  $('avList').innerHTML = A.length ? '<table><tr><th>Tarih</th><th>Çalışan</th><th>Not</th><th class="n">Tutar</th><th></th></tr>' + A.map(x => `<tr><td style="white-space:nowrap">${esc(kisaT(x.day))}</td><td>${esc(stName(x.staff_id))}</td><td>${esc(x.note || '')}</td><td class="n">${tl(x.amount)}<br><span class="note">${x.pay}</span></td><td><button class="x" data-delav="${x.id}" aria-label="Avansı sil">✕</button></td></tr>`).join('') + `<tr><th colspan="3">Toplam</th><th class="n">${tl(tot)}</th><th></th></tr></table>` : `<p class="empty">${esc(monName(avMon))} için avans yok.</p>`;
 }
 
 function renderSettings() {
@@ -372,7 +393,7 @@ function bind() {
     if (wkb) { wk = addD(wk, 7 * +wkb.dataset.wk); if (wk > monday(new Date())) wk = monday(new Date()); await refresh(); return; }
     if (e.target.closest('[data-closeday]')) {
       const r = D.dayRep;
-      if (!window.confirm(`Bugünü kapatıyorsunuz.\n\nCiro: ${tl(r.total)} (nakit ${tl(r.cash)}, kart ${tl(r.card)})\nGider: ${tl(r.exp_total)}\nKasada olması gereken nakit: ${tl(r.cash_net)}\n\nKapatınca bugüne adisyon ve gider eklenemez. Devam edilsin mi?`)) return;
+      if (!window.confirm(`Bugünü kapatıyorsunuz.\n\nCiro: ${tl(r.total)} (nakit ${tl(r.cash)}, kart ${tl(r.card)})\nGider: ${tl(r.exp_total)}${r.adv_total ? `\nAvans: ${tl(r.adv_total)}` : ''}\nKasada olması gereken nakit: ${tl(r.cash_net)}\n\nKapatınca bugüne adisyon ve gider eklenemez. Devam edilsin mi?`)) return;
       try { await must(sb.rpc('close_day', {})); flash = { title: 'Gün kapatıldı.', note: `Ciro ${tl(r.total)} · Gider ${tl(r.exp_total)} · Kasada olması gereken nakit ${tl(r.cash_net)}` }; }
       catch (err) { flash = { title: 'Gün kapatılamadı', note: errText(err), err: true }; }
       await refresh(); scrollTo({ top: 0, behavior: 'smooth' }); return;
@@ -387,6 +408,15 @@ function bind() {
       const x = D.expenses.find(v => v.id === dex.dataset.delex);
       if (!window.confirm(`${x.category} ${tl(x.amount)} gideri silinsin mi?`)) return;
       try { await must(sb.from('expenses').delete().eq('id', x.id)); } catch (err) { flash = { title: 'Gider silinemedi', note: errText(err), err: true }; }
+      await refresh(); return;
+    }
+    const avm = e.target.closest('[data-avm]');
+    if (avm) { avMon = monShift(avMon, +avm.dataset.avm); await refresh(); return; }
+    const dav = e.target.closest('[data-delav]');
+    if (dav) {
+      const x = D.adv.find(v => v.id === dav.dataset.delav);
+      if (!window.confirm(`${stName(x.staff_id)} · ${tl(x.amount)} avans kaydı silinsin mi?`)) return;
+      try { await must(sb.from('advances').delete().eq('id', x.id)); $('avErr').textContent = ''; } catch (err) { $('avErr').textContent = 'Silinemedi: ' + errText(err); }
       await refresh(); return;
     }
     const lp = e.target.closest('[data-lp]');
@@ -519,6 +549,19 @@ function bind() {
       $('exA').value = ''; $('exN').value = ''; msg(`${cat} ${tl(amount)} (${pay}) eklendi.`);
       if ($('exC').value === '__yaz') { addCat(cat); $('exC').value = cat; $('exCx').value = ''; $('exCx').hidden = true; }
       document.activeElement?.blur?.(); await refresh();
+    } catch (err) { msg('Eklenemedi: ' + errText(err)); }
+  });
+  $('avF').addEventListener('submit', async e => {
+    e.preventDefault();
+    const pay = e.submitter?.dataset.av || 'Nakit', amount = num($('avA').value), sid = $('avS').value, msg = t => { $('avMsg').textContent = t; };
+    if (!sid) return msg('Çalışanı seçin.');
+    if (!amount) return msg('Tutarı girin.');
+    const day = $('avD').value || D.today;
+    if (!window.confirm(`${stName(sid)} çalışanına ${tl(amount)} avans (${pay}) yazılsın mı?`)) return;
+    try {
+      await must(sb.from('advances').insert({ staff_id: sid, amount, pay, note: $('avN').value.trim(), day }));
+      $('avA').value = ''; $('avN').value = ''; msg(`${stName(sid)}: ${tl(amount)} avans (${pay}) eklendi.`);
+      avMon = day.slice(0, 7); document.activeElement?.blur?.(); await refresh();
     } catch (err) { msg('Eklenemedi: ' + errText(err)); }
   });
   $('aTk').addEventListener('click', e => { const b = e.target.closest('[data-oc]'); if (b) openTk(b.dataset.oc); });

@@ -1137,3 +1137,86 @@ end $$;
 
 revoke execute on function public.edit_ticket(uuid, text, uuid, jsonb), public.delete_ticket(uuid) from public, anon;
 grant execute on function public.edit_ticket(uuid, text, uuid, jsonb), public.delete_ticket(uuid) to authenticated;
+
+-- AVANS: çalışana verilen avans. Çalışan sadece kendininkini görür, yönetici hepsini görür ve yazar.
+-- Kasadan çıkan para olduğu için kasa nakit/net hesabından düşülür.
+create table if not exists public.advances (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid not null references public.staff(id),
+  day date not null default salon_today(),
+  amount int not null check (amount > 0),
+  pay text not null default 'Nakit' check (pay in ('Nakit','Kart')),
+  note text not null default '' check (length(note) <= 200),
+  created_at timestamptz not null default now(),
+  created_by uuid default auth.uid()
+);
+create index if not exists advances_day on public.advances(day);
+create index if not exists advances_staff on public.advances(staff_id, day);
+alter table public.advances enable row level security;
+drop policy if exists adv_read on public.advances;
+create policy adv_read on public.advances for select to authenticated using (is_admin() or staff_id = my_staff_id());
+drop policy if exists adv_ins on public.advances;
+create policy adv_ins on public.advances for insert to authenticated with check (is_admin());
+drop policy if exists adv_del on public.advances;
+create policy adv_del on public.advances for delete to authenticated using (is_admin());
+revoke all on public.advances from anon;
+grant select, insert, delete on public.advances to authenticated;
+
+create or replace function public.advances_lock() returns trigger language plpgsql as $$
+begin
+  if tg_op <> 'INSERT' and day_closed(old.day) then raise exception 'Bu gün kapatıldı; avansı değiştirmek için önce günü yeniden açın'; end if;
+  if tg_op <> 'DELETE' and day_closed(new.day) then raise exception 'Bu gün kapatıldı; avans eklemek için önce günü yeniden açın'; end if;
+  return coalesce(new, old);
+end $$;
+drop trigger if exists advances_lock on public.advances;
+create trigger advances_lock before insert or update or delete on public.advances for each row execute function public.advances_lock();
+
+-- Dönem raporu (avans dahil): avans kasadan çıkar; net ve kasa nakitten düşülür
+create or replace function public.period_report(p_from date, p_to date) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare r jsonb; rev jsonb; st jsonb; ex jsonb; cats jsonb; dp jsonb; av jsonb; open_n int; debt_open int;
+  cash int; card int; adv_cash int;
+begin
+  if not (is_admin() or coalesce(auth.role(), '') = 'service_role') then raise exception 'Yetki yok'; end if;
+  select jsonb_build_object(
+      'total', coalesce(sum(i.price), 0), 'card', coalesce(sum(i.price) filter (where t.pay = 'Kart'), 0),
+      'cash', coalesce(sum(i.price) filter (where t.pay = 'Nakit'), 0), 'debt', coalesce(sum(i.price) filter (where t.pay = 'Borç'), 0),
+      'list_total', coalesce(sum(i.list_price), 0), 'tickets', count(distinct t.id))
+    into rev
+    from tickets t join ticket_items i on i.ticket_id = t.id
+    where t.status = 'closed' and (t.closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to;
+  select jsonb_build_object('cash', coalesce(sum(amount) filter (where pay = 'Nakit'), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0))
+    into dp from debt_payments where (paid_at at time zone 'Europe/Istanbul')::date between p_from and p_to;
+  select jsonb_build_object('total', coalesce(sum(amount), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0))
+    into av from advances where day between p_from and p_to;
+  select coalesce(jsonb_agg(x order by x.total desc, x.name), '[]') into st from (
+    select s.id, s.name, coalesce(sum(i.price), 0)::int total, count(distinct t.id)::int tickets,
+           coalesce(sum(i.price) filter (where t.pay = 'Kart'), 0)::int card,
+           (select coalesce(sum(a.amount), 0)::int from advances a where a.staff_id = s.id and a.day between p_from and p_to) adv
+    from staff s
+    left join tickets t on t.staff_id = s.id and t.status = 'closed'
+      and (t.closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to
+    left join ticket_items i on i.ticket_id = t.id
+    group by s.id, s.name, s.active
+    having s.active or count(t.id) > 0) x;
+  select jsonb_build_object('total', coalesce(sum(amount), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0))
+    into ex from expenses where day between p_from and p_to;
+  select coalesce(jsonb_agg(jsonb_build_object('category', category, 'total', tot) order by tot desc), '[]') into cats
+    from (select category, sum(amount)::int tot from expenses where day between p_from and p_to group by category) c;
+  select count(*) into open_n from tickets where status = 'open';
+  select coalesce(sum(debt), 0)::int into debt_open from private.debt_balances();
+  cash := (rev->>'cash')::int + (dp->>'cash')::int;
+  card := (rev->>'card')::int + (dp->>'card')::int;
+  adv_cash := (av->>'total')::int - (av->>'card')::int;
+  r := jsonb_build_object('from', p_from, 'to', p_to,
+    'total', (rev->>'total')::int, 'card', card, 'cash', cash,
+    'debt', (rev->>'debt')::int, 'debt_in', (dp->>'cash')::int + (dp->>'card')::int, 'debt_open', debt_open,
+    'list_total', (rev->>'list_total')::int, 'tickets', (rev->>'tickets')::int, 'staff', st,
+    'exp_total', (ex->>'total')::int, 'exp_card', (ex->>'card')::int, 'exp_cash', (ex->>'total')::int - (ex->>'card')::int,
+    'exp_by_cat', cats,
+    'adv_total', (av->>'total')::int, 'adv_card', (av->>'card')::int, 'adv_cash', adv_cash,
+    'net', (rev->>'total')::int - (ex->>'total')::int - (av->>'total')::int,
+    'cash_net', cash - ((ex->>'total')::int - (ex->>'card')::int) - adv_cash,
+    'open_tickets', open_n);
+  return r;
+end $$;
