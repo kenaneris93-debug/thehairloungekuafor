@@ -37,7 +37,7 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Salon fotoğrafları gönderirseniz siteye eklenir.
 
 ### 5. Proje bitince (güvenlik)
-- **Cloudflare API anahtarı:** sohbette açığa çıkmıştı; silin ya da yenileyin.
+- **Cloudflare API anahtarı:** 14 Aralık'ta silindi. Yayın kontrolü artık canlı siteyi açarak yapılıyor; main'e push yine otomatik yayınlanıyor.
 - **Supabase erişim anahtarı:** silin.
 - **Netlify anahtarı:** artık gerekmiyor, silin.
 
