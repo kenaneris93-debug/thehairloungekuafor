@@ -6,7 +6,7 @@ const SNAP = 15;          // boş alana tıklayınca saat 15 dakikaya yuvarlanı
 
 export function calendar(host, opt) {
   // opt: { admin: bool, myStaff: id|null, ctx: () => ({ settings, services, staff }), notify: flash => void, changed: () => Promise }
-  const st = { view: 'gun', cur: new Date(), who: opt.myStaff || 'all', appts: [], edit: null, paid: new Set(), tk: new Map(), ns: new Map() };
+  const st = { view: 'gun', cur: new Date(), who: opt.myStaff || 'all', appts: [], edit: null, paid: new Set(), tk: new Map(), ns: new Map(), walk: [] };
   st.cur.setHours(0, 0, 0, 0);
 
   host.innerHTML = `
@@ -18,7 +18,7 @@ export function calendar(host, opt) {
     </div>
     <div id="cForm"></div>
     <div class="scroll"><div class="cal" id="cGrid"></div></div>
-    <p class="note">Boş bir saate dokunarak ya da sağ alttaki <b>+ Randevu</b> düğmesiyle randevu ekleyin; bir randevuya dokunarak düzenleyin veya silin. Kesikli çerçeveli: onay bekliyor · sarı: adisyon açık · yeşil ✓: tamamlandı · üstü çizili: gelmedi.</p>`;
+    <p class="note">Boş bir saate dokunarak ya da sağ alttaki <b>+ Randevu</b> düğmesiyle randevu ekleyin; bir randevuya dokunarak düzenleyin veya silin. Kesikli çerçeveli: onay bekliyor · sarı: adisyon açık · yeşil ✓: tamamlandı · üstü çizili: gelmedi. Randevusuz (kapıdan) adisyonlar da açıldığı saatte görünür.</p>`;
 
   const range = () => {
     if (st.view === 'gun') return [new Date(st.cur)];
@@ -36,6 +36,15 @@ export function calendar(host, opt) {
     try { st.ns = new Map((await must(sb.rpc('noshow_counts'))).map(r => [r.key, r.n])); } catch { st.ns = new Map(); }
     try { st.debt = new Map((await must(sb.rpc('debt_keys'))).map(r => [r.key, r.debt])); } catch { st.debt = new Map(); }
     const ids = st.appts.map(x => x.id);
+    // Randevusuz (kapıdan gelen) adisyonlar: açıldığı saatte takvimde gösterilir
+    try {
+      const d0 = new Date(days[0]); d0.setHours(0, 0, 0, 0); const d1 = new Date(days[days.length - 1]); d1.setHours(24, 0, 0, 0);
+      st.walk = (await must(sb.from('tickets').select('id,customer_name,staff_id,status,opened_at,ticket_items(service_name)')
+        .is('appointment_id', null).gte('opened_at', d0.toISOString()).lt('opened_at', d1.toISOString()).order('opened_at')))
+        .map(t => { const o = new Date(t.opened_at), sv = opt.ctx().services;
+          const dur = t.ticket_items.reduce((a, i) => a + ((sv.find(s => s.name === i.service_name) || {}).duration || 30), 0) || 30;
+          return { ...t, day: ds(o), m: o.getHours() * 60 + o.getMinutes(), duration: dur }; });
+    } catch { st.walk = []; }
     // Randevunun adisyonu: açık ya da kapalı. Kapalı = tamamlandı.
     st.tk = new Map(ids.length ? (await must(sb.from('tickets').select('appointment_id,status').in('appointment_id', ids))).map(t => [t.appointment_id, t.status]) : []);
     st.paid = new Set([...st.tk].filter(([, s]) => s === 'closed').map(([id]) => id));
@@ -57,6 +66,7 @@ export function calendar(host, opt) {
     for (const d of days) { const h = settings.hours[wd(d)]; if (h && h.open) { a = Math.min(a, toM(h.s)); b = Math.max(b, toM(h.e)); } }
     if (a >= b) { a = 9 * 60; b = 21 * 60; }
     for (const x of st.appts) { a = Math.min(a, toM(x.at)); b = Math.max(b, toM(x.at) + x.duration); }
+    for (const x of st.walk) { a = Math.min(a, x.m); b = Math.max(b, x.m + x.duration); }
     a = Math.floor(a / 60) * 60; b = Math.ceil(b / 60) * 60;
     st.a = a;
     const H = (b - a) * PX, today = ds(new Date());
@@ -78,6 +88,10 @@ export function calendar(host, opt) {
             const top = (toM(x.at) - a) * PX, ht = Math.max(x.duration * PX - 2, 18);
             return `<button class="ev ${x.status} ${st.paid.has(x.id) ? 'paid' : st.tk.has(x.id) ? 'tkopen' : ''}" data-ev="${x.id}" style="top:${top}px;height:${ht}px;left:calc(${li / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
               <b>${esc(hm(x.at))}</b> ${esc(x.customer_name)}${dbOf(x.phone)}<small>${esc(x.service_name)}${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''}${x.status === 'pending' ? ' · onay bekliyor' : ''}${x.status === 'noshow' ? ' · gelmedi' : ''}${st.paid.has(x.id) ? ' · tamamlandı ✓' : st.tk.has(x.id) ? ' · adisyon açık' : ''}${x.status !== 'noshow' && nsOf(x.phone) ? ` · ⚠ ${nsOf(x.phone)} kez gelmedi` : ''}</small></button>`;
+          }).join('') + st.walk.filter(x => x.day === k && c.lanes.some(l => l.id === x.staff_id)).map(x => {
+            const li = c.lanes.findIndex(l => l.id === x.staff_id), n = c.lanes.length;
+            return `<div class="ev walk ${x.status === 'closed' ? 'paid' : 'tkopen'}" data-walk="${x.id}" style="top:${(x.m - a) * PX}px;height:${Math.max(x.duration * PX - 2, 18)}px;left:calc(${li / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
+              <b>${esc(fromM(x.m))}</b> ${esc(x.customer_name)}<small>${esc(x.ticket_items.map(i => i.service_name).join(', '))} · kapıdan${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''} · ${x.status === 'closed' ? 'tamamlandı ✓' : 'adisyon açık'}</small></div>`;
           }).join('') + '</div>';
       }).join('');
   }
@@ -183,6 +197,7 @@ export function calendar(host, opt) {
     }
     if (t.closest('#cToday')) { st.cur = new Date(); st.cur.setHours(0, 0, 0, 0); return reload(); }
     if (t.closest('#aX')) { $('cForm').innerHTML = ''; st.edit = null; return; }
+    if (t.closest('[data-walk]')) return;
     const ev = t.closest('[data-ev]');
     if (ev) return openForm(st.appts.find(x => x.id === ev.dataset.ev));
     const col = t.closest('.cc');

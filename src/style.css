@@ -169,6 +169,7 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ev.noshow{background:var(--bg);color:#8a8a8a;border:1px solid #c9c9c9;text-decoration:line-through}
 .ev.paid{background:#e7f4ea;color:#14532d;border-color:#1d7a3c}
 .ev.paid b::before{content:'✓ '}
+.ev.walk{cursor:default;border-style:dotted}
 .ev.tkopen{background:#fff4d6;color:#6b4e00;border-color:#c99a1a}
 .linkdel{display:block;margin:10px auto 0;background:none;border:0;color:#c8202f;font:14px Jost,sans-serif;text-decoration:underline;cursor:pointer;min-height:36px}
 tr.pick{cursor:pointer}tr.pick:hover{background:var(--line)}
