@@ -3,7 +3,7 @@ import { calendar } from './calendar.js';
 import './panel.css';
 
 const root = $('root');
-let debtSet = new Set();
+let debtSet = new Set(), cp = 'gun';
 const bt = ph => debtSet.has(phoneKey(ph)) ? debtTag(null, tl) : '';
 let me = null, services = [], tickets = [], appts = [], picked = [], fromAppt = null, settings = null, staffAll = [], cal = null;
 
@@ -11,7 +11,7 @@ async function load() {
   const monthStart = since('ay').toISOString();
   const [sv, tk, ap, se, sa] = await Promise.all([
     must(sb.from('services').select('id,name,price,price_max,duration').eq('active', true).order('sort')),
-    must(sb.from('tickets').select('id,appointment_id,customer_name,status,opened_at,closed_at,phone,ticket_items(service_name,price)')
+    must(sb.from('tickets').select('id,appointment_id,customer_name,status,pay,opened_at,closed_at,phone,ticket_items(service_name,price)')
       .eq('staff_id', me.id).or(`status.eq.open,closed_at.gte."${monthStart}"`).order('opened_at', { ascending: false })),
     must(sb.from('appointments').select('id,customer_name,phone,service_id,service_name,day,at,duration,consent')
       .eq('staff_id', me.id).eq('status', 'approved').gte('day', ds(new Date())).order('day').order('at').limit(20)),
@@ -44,11 +44,19 @@ function render() {
     return `<div class="kpi"><span>${l}</span><b>${tl(a.reduce((x, t) => x + sum(t), 0))}</b><span>${a.length} adisyon</span></div>`;
   }).join('');
   $('myAppts').innerHTML = appts.length ? appts.map(a => `<div class="tk"><header><b>${esc(hm(a.at))} · ${esc(a.customer_name)}${bt(a.phone)}</b><span class="tag">${esc(fmtD(a.day))}</span></header><p class="note" style="margin:6px 0 8px">${esc(a.service_name)} · ${a.duration} dk</p><button class="btn sm" data-fill="${a.id}">Bu randevudan adisyon aç</button></div>`).join('') : '<p class="empty">Onaylı randevun yok.</p>';
+  const CP = [['gun', 'Bugün'], ['hafta', 'Bu hafta'], ['ay', 'Bu ay']];
+  $('myCp').innerHTML = CP.map(([k, l]) => `<button class="chip" data-cp="${k}" aria-pressed="${cp === k}">${l}</button>`).join('');
+  const cl = k(cp).sort((a, b) => new Date(b.closed_at) - new Date(a.closed_at));
+  $('myClosed').innerHTML = cl.length ? '<div class="scroll"><table><tr><th>Zaman</th><th>Müşteri</th><th>Hizmet</th><th class="n">Tutar</th></tr>' +
+    cl.map(t => `<tr><td style="white-space:nowrap">${esc(fmtT(t.closed_at))}</td><td>${esc(t.customer_name)}</td><td>${esc(t.ticket_items.map(i => i.service_name).join(', '))}</td><td class="n">${tl(sum(t))}<br><span class="note">${esc(t.pay || '')}</span></td></tr>`).join('') +
+    `<tr><td colspan="3"><b>Toplam (${cl.length} adisyon)</b></td><td class="n"><b>${tl(cl.reduce((a, t) => a + sum(t), 0))}</b></td></tr></table></div>`
+    : `<p class="empty">${CP.find(x => x[0] === cp)[1]} kapanan adisyonun yok.</p>`;
   const op = tickets.filter(t => t.status === 'open');
   $('myOpen').innerHTML = op.length ? op.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">Açık · ${fmtT(t.opened_at)}</span></header><ul>${t.ticket_items.map(i => `<li>${esc(i.service_name)} – ${tl(i.price)}</li>`).join('')}</ul><div class="tot" style="margin:0"><span>Toplam</span><span class="price">${tl(sum(t))}</span></div><p class="note" style="margin:6px 0 0">Kapatılması için yönetimde bekliyor.</p></div>`).join('') : '<p class="empty">Açık adisyonun yok.</p>';
 }
 
 function bind() {
+  $('myCp').addEventListener('click', e => { const b = e.target.closest('[data-cp]'); if (b) { cp = b.dataset.cp; render(); } });
   $('pick').addEventListener('click', e => {
     const b = e.target.closest('[data-s]'); if (!b) return;
     const s = services.find(x => x.id === b.dataset.s);
