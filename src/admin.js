@@ -226,6 +226,7 @@ function render() {
     D.msgs.map(({ a, kind }) => `<div class="tk"><header><b>${esc(a.customer_name)}</b><span class="tag">${kind === 'iptal' ? 'İptal bilgisi' : 'Randevu bilgisi'}</span></header><p style="margin:6px 0" class="note">${esc(fmtD(a.day))} ${esc(hm(a.at))} · ${esc(a.service_name)} · ${esc(stName(a.staff_id))} · ${esc(a.phone)}</p><div class="row"><a class="btn wa sm" data-wa1="${a.id}" data-wkind="${kind}" href="${esc(wa(a.phone, kind === 'iptal' ? cxMsg(a) : okMsg(a)))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a><button class="btn ghost sm" style="color:var(--ink)" data-waskip="${a.id}" data-wkind="${kind}">Gönderme</button></div></div>`).join('') + '</div>' : '';
   $('upc').innerHTML = D.approved.length ? '<div class="scroll"><table><tr><th>Gün</th><th>Saat</th><th>Müşteri</th><th>Hizmet</th><th>Berber</th><th></th></tr>' + D.approved.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td class="n">${esc(hm(a.at))}</td><td>${esc(a.customer_name)}<br><span class="note">${esc(a.phone)}</span></td><td>${esc(a.service_name)}</td><td>${esc(stName(a.staff_id))}</td><td style="white-space:nowrap">${D.paid.has(a.id) ? (D.tkSt.get(a.id) === 'closed' ? '<span class="tag">Tamamlandı ✓</span>' : '<span class="tag">Adisyon açık</span>') : `<button class="btn sm" data-coa="${a.id}" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button> <button class="x" data-cancel="${a.id}" aria-label="Randevuyu iptal et">✕</button>`}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Onaylı randevu yok.</p>';
 
+  renderBackup();
   if (tab === 'ayar' && !dirty.size && !$('ayar').contains(document.activeElement)) renderSettings();
 }
 
@@ -264,6 +265,7 @@ function renderKasa() {
     ${c ? `<button class="btn ghost sm" style="color:var(--ink)" data-reopen>Günü yeniden aç</button>` : `<button class="btn" data-closeday>Günü kapat</button>`}</div>
     <div class="kpis" style="margin:14px 0 0"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon</span></div><div class="kpi"><span>Nakit</span><b>${tl(r.cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(r.card)}</b></div><div class="kpi"><span>Gider</span><b>${tl(r.exp_total)}</b>${r.adv_total ? `<span>+ avans ${tl(r.adv_total)}</span>` : ''}</div><div class="kpi hi"><span>Kasada olması gereken nakit</span><b>${tl(r.cash_net)}</b></div></div>
     ${r.debt || r.debt_in ? `<p class="note" style="margin:10px 0 0">Bugün borç yazılan: <b>${tl(r.debt)}</b> (ciroda var, kasada yok) · Bugün tahsil edilen borç: <b>${tl(r.debt_in)}</b> (kasada var)</p>` : ''}
+    ${(bkLast() ?? 99) >= 7 ? `<p class="note" style="margin:10px 0 0">💾 ${bkLast() === null ? 'Henüz yedek indirilmedi.' : `Son yedek ${bkLast()} gün önce.`} Ayarlar sekmesinden <b>Yedek indir</b>.</p>` : ''}
     ${D.open.length && !c ? `<p class="warn" style="margin:12px 0 0">${D.open.length} açık adisyon var. Günü kapatmadan önce Randevular sekmesinden kapatın.</p>` : ''}`;
 
   const w = D.week, thisWk = wk === monday(new Date());
@@ -298,6 +300,23 @@ function renderAdv() {
   $('avTot').innerHTML = `<div class="kpis" style="margin:10px 0"><div class="kpi hi"><span>${esc(monName(avMon))} toplam avans</span><b>${tl(tot)}</b><span>${A.length} kayıt</span></div></div>` +
     per.map(p => `<div class="dbt"><div><b>${esc(ilk(p.n))}</b><br><span class="note">${p.k} avans</span></div><b>${tl(p.v)}</b></div>`).join('');
   $('avList').innerHTML = A.length ? '<table><tr><th>Tarih</th><th>Çalışan</th><th>Not</th><th class="n">Tutar</th><th></th></tr>' + A.map(x => `<tr><td style="white-space:nowrap">${esc(kisaT(x.day))}</td><td>${esc(stName(x.staff_id))}${D.staff.some(t => t.user_id && t.user_id === x.created_by) ? '<br><span class="note">kendisi yazdı</span>' : ''}</td><td>${esc(x.note || '')}</td><td class="n">${tl(x.amount)}<br><span class="note">${x.pay}</span></td><td><button class="x" data-delav="${x.id}" aria-label="Avansı sil">✕</button></td></tr>`).join('') + `<tr><th colspan="3">Toplam</th><th class="n">${tl(tot)}</th><th></th></tr></table>` : `<p class="empty">${esc(monName(avMon))} için avans yok.</p>`;
+}
+
+// Yedek: son indirme tarihi bu cihazda tutulur
+const bkLast = () => { const v = +localStorage.getItem('thl-yedek') || 0; return v ? Math.floor((Date.now() - v) / 864e5) : null; };
+function renderBackup() {
+  const d = bkLast();
+  $('bkInfo').innerHTML = d === null ? '<b class="down">Bu cihazdan henüz yedek indirilmedi.</b>' : d === 0 ? 'Son yedek: bugün ✓' : `Son yedek: ${d} gün önce${d >= 7 ? ' — <b class="down">yeni yedek indirin</b>' : ''}`;
+}
+async function doBackup() {
+  const b = $('bkBtn'); b.disabled = true; b.textContent = 'Hazırlanıyor…'; $('bkErr').textContent = '';
+  try {
+    const { backup } = await import('./backup.js');
+    const r = await backup();
+    localStorage.setItem('thl-yedek', String(Date.now())); renderBackup();
+    $('bkInfo').innerHTML += ` · ${esc(r.name)} indirildi (${r.counts.adisyon} adisyon, ${r.counts.randevu} randevu, ${r.counts.gider} gider, ${r.counts.avans} avans).`;
+  } catch (err) { $('bkErr').textContent = 'Yedek alınamadı: ' + errText(err); }
+  b.disabled = false; b.textContent = 'Yedek indir';
 }
 
 function renderSettings() {
@@ -389,6 +408,7 @@ addEventListener('beforeunload', e => { if (dirty.size) { e.preventDefault(); e.
 
 function bind() {
   $('refresh').onclick = refresh;
+  $('bkBtn').onclick = doBackup;
   $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return;
     if (tab === 'ayar' && b.dataset.tab !== 'ayar' && dirty.size) { if (!window.confirm('Ayarlarda kaydedilmemiş değişiklikler var. Kaydetmeden çıkılsın mı?')) return; discardAll(); }
     tab = b.dataset.tab; render(); if (tab === 'ayar') renderSettings(); if (tab === 'randevu') cal.render(); if (tab === 'musteri') loadCustomers(); });

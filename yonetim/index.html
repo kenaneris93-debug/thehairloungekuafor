@@ -106,7 +106,12 @@
       <p class="note" id="lpInfo" style="margin:4px 0 8px"></p><div id="lpList"></div></div>
     <div id="mDet"></div>
   </section>
-  <section id="t-ayar" hidden><div id="ayar" class="grid2"></div><p class="note" id="saveMsg" style="margin-top:12px"></p>
+  <section id="t-ayar" hidden>
+    <div class="box" id="bkBox" style="margin-bottom:24px"><div class="dh"><h3>Yedek</h3><button class="btn sm" id="bkBtn" type="button">Yedek indir</button></div>
+      <p class="note" id="bkInfo" style="margin:6px 0 0"></p>
+      <p class="note" style="margin:6px 0 0">Tüm adisyon, randevu, gider, avans, borç ve müşteri notları tek bir Excel dosyası olarak bilgisayara iner. Haftada bir indirin. Dosyada müşteri adı ve telefonları var: güvenli bir klasörde saklayın, kimseyle paylaşmayın.</p>
+      <p class="err" id="bkErr"></p></div>
+    <div id="ayar" class="grid2"></div><p class="note" id="saveMsg" style="margin-top:12px"></p>
     <div class="savebar" id="saveBar" hidden><span id="saveCnt"></span><button class="btn ghost sm" type="button" id="undoAll">Vazgeç</button><button class="btn" type="button" id="saveAll">Kaydet</button></div></section>
   <div class="fabs" id="fabs"><button class="fab alt" id="fabTk" type="button">+ Adisyon</button><button class="fab" id="fab" type="button" aria-label="Randevu oluştur">+ Randevu</button></div>
 </template>

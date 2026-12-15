@@ -1267,3 +1267,8 @@ grant execute on function public.edit_customer(text, text, text, boolean, boolea
 drop policy if exists adv_ins on public.advances;
 create policy adv_ins on public.advances for insert to authenticated
   with check (is_admin() or (staff_id = my_staff_id() and day = salon_today() and created_by = auth.uid()));
+
+-- Yedek indirme: yönetim müşteri notlarını toplu okuyabilir
+drop policy if exists notes_admin_read on public.customer_notes;
+create policy notes_admin_read on public.customer_notes for select to authenticated using (is_admin());
+grant select on public.customer_notes to authenticated;

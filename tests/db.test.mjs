@@ -413,6 +413,13 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok((await db.query(`select count(distinct customer_name)::int c from tickets where phone_key(phone)='5441112233'`)).rows[0].c === 1, 'Onaylı birleştirmede tek müşteri olur');
 }
 
+// Yedek: müşteri notlarını toplu okuma yalnızca yönetimde
+{
+  await as('authenticated', ADMIN, `select save_note('0533 222 11 00','yedek testi')`);
+  ok((await as('authenticated', ADMIN, `select count(*)::int c from customer_notes`)).rows[0].c >= 1, 'Yönetim notları toplu okuyabilir');
+  ok((await as('authenticated', MERT, `select count(*)::int c from customer_notes`)).rows[0].c === 0, 'Personel notları toplu okuyamaz');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);
