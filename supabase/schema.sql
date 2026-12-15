@@ -1262,3 +1262,8 @@ begin
 end $$;
 revoke execute on function public.edit_customer(text, text, text, boolean, boolean) from public, anon;
 grant execute on function public.edit_customer(text, text, text, boolean, boolean) to authenticated;
+
+-- Avans: çalışan kendi adına, yalnızca bugünün tarihiyle avans yazabilir. Silme ve başkası adına yazma yalnızca yönetimde.
+drop policy if exists adv_ins on public.advances;
+create policy adv_ins on public.advances for insert to authenticated
+  with check (is_admin() or (staff_id = my_staff_id() and day = salon_today() and created_by = auth.uid()));

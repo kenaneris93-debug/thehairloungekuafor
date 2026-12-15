@@ -126,3 +126,13 @@ select cron.schedule('thl-hatirlatma', '* * * * *', 'select private.send_reminde
 -- ---------- Haftalık kapanış: Cumartesi 23:30 (İstanbul = UTC+3 → 20:30 UTC) ----------
 select cron.unschedule(jobid) from cron.job where jobname = 'thl-hafta-kapanis';
 select cron.schedule('thl-hafta-kapanis', '30 20 * * 6', $$select private.notify('hafta')$$);
+
+-- ---------- Çalışan avans yazınca yönetime bildirim ----------
+create or replace function private.adv_events() returns trigger
+language plpgsql security definer set search_path = public, private as $$
+begin
+  if not is_admin() then perform private.notify('avans', new.id); end if;
+  return new;
+end $$;
+drop trigger if exists adv_events on public.advances;
+create trigger adv_events after insert on public.advances for each row execute function private.adv_events();

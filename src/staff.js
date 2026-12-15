@@ -60,12 +60,25 @@ function render() {
   const cur = advs.filter(a => a.day.startsWith(thisM)), prev = advs.filter(a => !a.day.startsWith(thisM)), tot = a => a.reduce((x, y) => x + y.amount, 0);
   $('myAdv').innerHTML = `<div class="kpis" style="margin:6px 0 10px"><div class="kpi hi"><span>${mName(thisM)} avansım</span><b>${tl(tot(cur))}</b><span>${cur.length} kayıt</span></div>${prev.length ? `<div class="kpi"><span>${mName(prev[0].day.slice(0, 7))}</span><b>${tl(tot(prev))}</b><span>${prev.length} kayıt</span></div>` : ''}</div>` +
     (cur.length ? '<div class="scroll"><table><tr><th>Tarih</th><th>Not</th><th class="n">Tutar</th></tr>' + cur.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td>${esc(a.note || '')}</td><td class="n">${tl(a.amount)}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Bu ay avans almadın.</p>') +
-    '<p class="note" style="margin-top:8px">Avansları yönetim yazar. Yanlış bir kayıt görürsen yönetime söyle.</p>';
+    '<p class="note" style="margin-top:8px">Yanlış yazılan bir avans varsa yönetime söyle; silme yalnızca yönetimde.</p>';
   const op = tickets.filter(t => t.status === 'open');
   $('myOpen').innerHTML = op.length ? op.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">Açık · ${fmtT(t.opened_at)}</span></header><ul>${t.ticket_items.map(i => `<li>${esc(i.service_name)} – ${tl(i.price)}</li>`).join('')}</ul><div class="tot" style="margin:0"><span>Toplam</span><span class="price">${tl(sum(t))}</span></div><p class="note" style="margin:6px 0 0">Kapatılması için yönetimde bekliyor.</p></div>`).join('') : '<p class="empty">Açık adisyonun yok.</p>';
 }
 
 function bind() {
+  $('advF').addEventListener('submit', async e => {
+    e.preventDefault();
+    const pay = e.submitter?.dataset.adv || 'Nakit', amount = num($('advA').value), msg = t => { $('advMsg').textContent = t; };
+    if (!amount) return msg('Tutarı yaz.');
+    if (!window.confirm(`${tl(amount)} avans (${pay === 'Nakit' ? 'kasadan nakit' : 'kart / havale'}) kendi adına yazılsın mı?\n\nKaydettikten sonra yalnızca yönetim silebilir.`)) return;
+    const b = e.submitter; if (b) b.disabled = true;
+    try {
+      await must(sb.from('advances').insert({ staff_id: me.id, amount, pay, note: $('advN').value.trim() }));
+      $('advA').value = ''; $('advN').value = ''; msg(`${tl(amount)} avans kaydedildi. Yönetime bildirim gitti.`);
+      document.activeElement?.blur?.(); await refresh();
+    } catch (err) { msg('Kaydedilemedi: ' + errText(err)); }
+    if (b) b.disabled = false;
+  });
   $('myCp').addEventListener('click', e => { const b = e.target.closest('[data-cp]'); if (b) { cp = b.dataset.cp; render(); } });
   $('pick').addEventListener('click', e => {
     const b = e.target.closest('[data-s]'); if (!b) return;

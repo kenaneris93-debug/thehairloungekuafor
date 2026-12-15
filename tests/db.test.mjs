@@ -365,9 +365,14 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
 {
   const mert = (await db.query(`select id from staff where name='Mert'`)).rows[0].id;
   const emre = (await db.query(`select id from staff where name='Emre'`)).rows[0].id;
-  ok(!!(await fails_('authenticated', MERT, `insert into advances(staff_id, amount) values ($1, 500)`, [mert])), 'Çalışan kendine avans yazamaz');
   await as('authenticated', ADMIN, `insert into advances(staff_id, amount, note) values ($1, 1000, 'kira'), ($2, 700, '')`, [mert, emre]);
   await as('authenticated', ADMIN, `insert into advances(staff_id, amount, pay) values ($1, 300, 'Kart')`, [mert]);
+  ok(!!(await fails_('authenticated', MERT, `insert into advances(staff_id, amount) values ($1, 500)`, [emre])), 'Çalışan başkası adına avans yazamaz');
+  ok(!!(await fails_('authenticated', MERT, `insert into advances(staff_id, amount, day) values ($1, 500, salon_today() - 3)`, [mert])), 'Çalışan geçmiş tarihe avans yazamaz');
+  await as('authenticated', MERT, `insert into advances(staff_id, amount, note) values ($1, 250, 'yol')`, [mert]);
+  ok((await db.query(`select count(*)::int c from advances where staff_id=$1 and amount=250`, [mert])).rows[0].c === 1, 'Çalışan kendi adına bugüne avans yazar');
+  ok((await as('authenticated', MERT, `delete from advances where amount=250 returning id`)).rows.length === 0, 'Çalışan kendi yazdığı avansı da silemez');
+  await db.query(`delete from advances where amount=250`);
   const mine = (await as('authenticated', MERT, `select staff_id, amount from advances`)).rows;
   ok(mine.length === 2 && mine.every(r => r.staff_id === mert), 'Çalışan sadece kendi avanslarını görür');
   ok((await as('authenticated', ADMIN, `select count(*)::int c from advances`)).rows[0].c === 3, 'Yönetici tüm avansları görür');

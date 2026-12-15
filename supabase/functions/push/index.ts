@@ -40,6 +40,13 @@ Deno.serve(async (req) => {
       (r.debt || r.debt_in ? ` · Borç yazılan ${tl(r.debt ?? 0)}, tahsil edilen ${tl(r.debt_in ?? 0)}` : "") +
       (r.debt_open ? ` · Toplam açık borç ${tl(r.debt_open)}` : "") + (r.open_tickets ? ` · ${r.open_tickets} açık adisyon var!` : "");
     for (const u of adminIds) targets.set(u, { title: "Haftalık kapanış", body, url: "/yonetim/#hafta" });
+  } else if (type === "avans") {
+    // Çalışan kendi avansını yazdı: yönetime bilgi
+    const { data: v } = await sb.from("advances").select("amount,pay,note,staff_id").eq("id", id).single();
+    if (!v) return new Response("avans yok", { status: 404 });
+    const { data: st } = await sb.from("staff").select("name").eq("id", v.staff_id).single();
+    const body = `${st?.name ?? "Çalışan"} ${tl(v.amount)} avans yazdı (${v.pay})${v.note ? ` · ${v.note}` : ""}`;
+    for (const u of adminIds) targets.set(u, { title: "Avans yazıldı", body, url: "/yonetim/" });
   } else {
     const { data: a } = await sb.from("appointments").select("*").eq("id", id).single();
     if (!a) return new Response("randevu yok", { status: 404 });
