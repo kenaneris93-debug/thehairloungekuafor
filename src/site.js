@@ -144,30 +144,62 @@ $('bSt').addEventListener('click', e => { const b = e.target.closest('[data-st]'
 $('bDays').addEventListener('click', e => { const b = e.target.closest('[data-day]'); if (!b) return; bk.date = b.dataset.day; bk.time = null; renderBook(); });
 $('bSlots').addEventListener('click', e => { const b = e.target.closest('[data-time]'); if (!b) return; bk.time = b.dataset.time; renderBook(); });
 
+// Gönderimden önce özet: müşteri bilgileri kontrol eder, yanlışı "Düzelt" ile değiştirir
 let sending = false;
-$('bookF').addEventListener('submit', async e => {
+const stName = () => bk.staff === 'any' ? 'Fark etmez (ilk müsait berber)' : ((S.staff.find(x => x.id === bk.staff) || {}).name || '');
+function showReview(done) {
+  const s = svcName(bk.svc), name = $('bName').value.trim(), phone = $('bPhone').value.trim();
+  const row = (l, v, k) => `<div class="bkr"><span>${l}</span><b>${esc(v)}</b>${done ? '' : `<button type="button" data-fix="${k}">Düzelt</button>`}</div>`;
+  $('bRev').innerHTML = (done ? `<div class="done"><b>✓ Randevu talebiniz alındı.</b><br><span class="note">Salon onayladığında WhatsApp'tan bilgi verilecek. Değişiklik için WhatsApp'tan yazabilirsiniz.</span></div>`
+      : '<h4>Randevu özeti</h4><p class="note" style="margin:0 0 6px">Bilgileri kontrol edin. Yanlış olanı "Düzelt" ile değiştirin.</p>') +
+    row('Ad soyad', name, 'name') + row('Telefon', phone, 'phone') + row('Hizmet', `${s.name} · ${s.duration} dk · ${pr(s)}`, 'svc') +
+    row('Berber', stName(), 'st') + row('Gün', fmtD(bk.date), 'day') + row('Saat', bk.time, 'time') +
+    (done ? '<button type="button" class="btn bk-go" data-new>Yeni randevu talebi</button>'
+      : `<button type="button" class="btn bk-go" data-send>Onayla ve talebi gönder</button><p class="note" id="rMsg" style="margin:8px 0 0">Talebiniz salon onayladıktan sonra kesinleşir.</p><button type="button" class="bk-back" data-fix="back">← Geri dön</button>`);
+  $('bRev').hidden = false; $('bookF').classList.add('rev');
+  $('randevu').scrollTop = 0; if (!mobile()) $('randevu').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function hideReview(focusId) {
+  $('bRev').hidden = true; $('bookF').classList.remove('rev');
+  const el = focusId && $(focusId);
+  if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (el.matches('input')) setTimeout(() => el.focus(), 300); }
+}
+$('bookF').addEventListener('submit', e => {
   e.preventDefault();
-  if (sending) return;
   const msg = $('bMsg');
   if (!bk.time) { msg.innerHTML = '<span class="warn">Lütfen bir saat seçin.</span>'; return; }
   const name = $('bName').value.trim(), phone = $('bPhone').value.trim();
   if (name.length < 2) { msg.innerHTML = '<span class="warn">Lütfen adınızı yazın.</span>'; return; }
   if (phone.replace(/\D/g, '').length < 10) { msg.innerHTML = '<span class="warn">Telefon numarası eksik görünüyor.</span>'; return; }
-  sending = true; msg.textContent = 'Gönderiliyor…';
+  msg.textContent = 'Talebiniz salon onayladıktan sonra kesinleşir; onay WhatsApp\'tan iletilir.';
+  showReview(false);
+});
+$('bRev').addEventListener('click', async e => {
+  const fx = e.target.closest('[data-fix]');
+  if (fx) {
+    const k = fx.dataset.fix;
+    if (k === 'svc') { hideReview(); closeBook(); $('hizmetler').scrollIntoView({ behavior: 'smooth' }); return; }
+    return hideReview({ name: 'bName', phone: 'bPhone', st: 'stSt', day: 'stDay', time: 'stTime', back: null }[k]);
+  }
+  if (e.target.closest('[data-new]')) {
+    bk.time = null; $('bName').value = ''; $('bPhone').value = ''; $('bOk').checked = false; hideReview('stSvc');
+    try { await loadBusy(); } catch { /* yoksay */ } renderBook(); return;
+  }
+  if (!e.target.closest('[data-send]') || sending) return;
+  const b = e.target.closest('[data-send]'), rm = $('rMsg');
+  sending = true; b.disabled = true; rm.textContent = 'Gönderiliyor…';
   const { error } = await sb.rpc('request_appointment', {
-    p_name: name, p_phone: phone, p_service: bk.svc, p_staff: bk.staff === 'any' ? null : bk.staff,
+    p_name: $('bName').value.trim(), p_phone: $('bPhone').value.trim(), p_service: bk.svc, p_staff: bk.staff === 'any' ? null : bk.staff,
     p_day: bk.date, p_at: bk.time, p_consent: $('bOk').checked,
   });
-  sending = false;
+  sending = false; b.disabled = false;
   if (error) {
-    msg.innerHTML = `<span class="warn">${esc(errText(error))}</span>`;
+    rm.innerHTML = `<span class="warn">${esc(errText(error))}</span> Saati değiştirmek için "Düzelt"e basın.`;
     try { await loadBusy(); renderBook(); } catch { /* yoksay */ }
     return;
   }
   track('generate_lead', { yontem: 'online_randevu' });
-  msg.innerHTML = `<span class="ok">✓ Talebiniz alındı: ${esc(fmtD(bk.date))} ${esc(bk.time)}.</span> Salon onayladığında WhatsApp'tan bilgi verilecek.`;
-  bk.time = null; $('bName').value = ''; $('bPhone').value = ''; $('bOk').checked = false;
-  renderBook();
+  showReview(true);
 });
 
 const kv = () => {

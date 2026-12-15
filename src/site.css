@@ -151,3 +151,13 @@
 .rv .rep b{font-size:11px;display:block;margin-bottom:1px}
 @media (max-width:700px){.rvg{grid-auto-columns:78%}}
 .rv-src{font-size:11px;margin-top:4px;opacity:.7}
+
+/* Randevu özeti: göndermeden önce kontrol ve düzeltme */
+.bk.rev .bk-step{display:none}
+.bk-rev h4{font-size:18px;font-weight:600;margin:6px 0 4px}
+.bk-rev .bkr{display:grid;grid-template-columns:5.5em minmax(0,1fr) auto;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.bk-rev .bkr span{color:var(--muted,#6b6b6b);font-size:14px}
+.bk-rev .bkr b{font-weight:600;overflow-wrap:anywhere}
+.bk-rev .bkr button{background:none;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer;color:inherit}
+.bk-rev .bk-back{width:100%;margin-top:8px;background:none;border:0;text-decoration:underline;font:inherit;cursor:pointer;color:inherit;padding:8px}
+.bk-rev .done{background:#eef7f0;border:1px solid #bfe0c8;border-radius:14px;padding:12px 14px;margin:6px 0 10px}

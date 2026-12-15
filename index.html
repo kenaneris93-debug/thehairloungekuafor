@@ -106,19 +106,20 @@
     <aside class="sp-side" id="randevu" aria-label="Online randevu">
       <form class="sp-card bk" id="bookF">
         <div class="bk-hd"><h3>Randevu al</h3><button type="button" class="bk-x" id="bkClose" aria-label="Kapat">✕</button></div>
-        <div class="bk-step"><span class="lbl">Hizmet</span><div class="bk-svc" id="bSel"></div></div>
-        <div class="bk-step"><span class="lbl">Berber</span><div class="who" id="bSt"></div></div>
-        <div class="bk-step"><span class="lbl">Gün</span><div class="days" id="bDays"></div></div>
-        <div class="bk-step"><span class="lbl">Saat</span><div class="slots" id="bSlots"></div></div>
+        <div class="bk-step" id="stSvc"><span class="lbl">Hizmet</span><div class="bk-svc" id="bSel"></div></div>
+        <div class="bk-step" id="stSt"><span class="lbl">Berber</span><div class="who" id="bSt"></div></div>
+        <div class="bk-step" id="stDay"><span class="lbl">Gün</span><div class="days" id="bDays"></div></div>
+        <div class="bk-step" id="stTime"><span class="lbl">Saat</span><div class="slots" id="bSlots"></div></div>
         <div class="bk-step">
           <p class="bk-sum" id="bSum">Saat seçin</p>
           <label for="bName">Adınız soyadınız</label><input id="bName" autocomplete="name" required>
           <label for="bPhone">Telefon (WhatsApp)</label><input id="bPhone" inputmode="tel" autocomplete="tel" placeholder="05xx xxx xx xx" required>
           <p class="note" style="margin:10px 0 8px">Bilgileriniz randevunuzu oluşturmak ve size WhatsApp'tan bildirmek için <a href="#kvkk">Aydınlatma Metni</a> kapsamında işlenir.</p>
           <label class="chk" for="bOk"><input type="checkbox" id="bOk"><span>Hizmet sonrası memnuniyet ve yorum mesajı almak istiyorum. (İsteğe bağlı)</span></label>
-          <button class="btn bk-go" type="submit">Randevu talebi gönder</button>
+          <button class="btn bk-go" type="submit">Devam · özeti gör</button>
           <p class="note" id="bMsg">Talebiniz salon onayladıktan sonra kesinleşir; onay WhatsApp'tan iletilir.</p>
         </div>
+        <div class="bk-rev" id="bRev" hidden></div>
       </form>
     </aside>
   </div>
