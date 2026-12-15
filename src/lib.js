@@ -168,9 +168,22 @@ export function passwordButton(host) {
     f.id = 'pwd'; f.className = 'box login';
     f.innerHTML = `<h3>Şifre değiştir</h3>
       <label for="np1">Yeni şifre (en az 8 karakter)</label><input id="np1" type="password" autocomplete="new-password" minlength="8" required>
+      <p class="note" id="pLen" style="margin:6px 0 0" aria-live="polite"></p>
       <label for="np2">Yeni şifre (tekrar)</label><input id="np2" type="password" autocomplete="new-password" minlength="8" required>
-      <button class="btn" type="submit">Kaydet</button><p class="err" id="pmsg"></p>`;
+      <p class="note" id="pSame" style="margin:6px 0 0" aria-live="polite"></p>
+      <label class="chk" style="margin-top:10px"><input type="checkbox" id="pShow">Şifreyi göster</label>
+      <button class="btn" type="submit" id="pSave" disabled style="margin-top:10px">Kaydet</button><p class="err" id="pmsg"></p>`;
     document.querySelector('main').prepend(f);
+    // Canlı kontrol: 8 karakter sayacı ve iki şifrenin aynı olması; ikisi tamamsa Kaydet açılır
+    const chk = () => {
+      const a = $('np1').value, b2 = $('np2').value, okL = a.length >= 8, okS = okL && a === b2;
+      $('pLen').innerHTML = okL ? '<b style="color:#1d7a3c">✓ 8 karakter tamam</b>' : `<b class="down">${a.length} / 8 karakter</b>`;
+      $('pSame').innerHTML = !b2 ? '' : a === b2 ? '<b style="color:#1d7a3c">✓ Şifreler aynı</b>' : '<b class="down">Şifreler aynı değil</b>';
+      $('pSave').disabled = !okS; $('pSave').style.opacity = okS ? '' : '.5';
+    };
+    f.addEventListener('input', chk);
+    $('pShow').addEventListener('change', () => { const t = $('pShow').checked ? 'text' : 'password'; $('np1').type = t; $('np2').type = t; });
+    chk();
     f.addEventListener('submit', async e => {
       e.preventDefault();
       if ($('np1').value !== $('np2').value) { $('pmsg').textContent = 'Şifreler aynı değil.'; return; }
