@@ -92,3 +92,10 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - **Testler:** `node tests/db.test.mjs` (yerel PostgreSQL 16; PGHOST, PGPORT ve PGUSER ayarlanır).
 - **Derleme:** `npx vite build`.
 - service_role ya da gizli anahtar hiçbir dosyaya yazılmaz.
+
+## 15 Aralık eklemeleri
+- **Avans** sekmesi (yönetim): avans yaz/sil, aylık toplam, berber bazında. Çalışan panelinde "Avanslarım": çalışan yalnızca kendi adına ve bugüne avans yazabilir, silemez; yazınca yönetime bildirim gider ("avans" bildirimi). Avans kasa nakitten ve netten düşer (period_report adv_*). Ay sonu: yalnızca kalan maaş "Maaş ve prim" gideri olarak girilmeli.
+- **Yenile** hızlandı: panel + takvim verisi tek turda paralel; tekrar eden istekler paylaşılıyor; düğme "Yenileniyor…" gösteriyor ve üst üste yüklemeyi engelliyor.
+- **Müşteri bilgilerini düzenle** (yalnızca yönetim, `edit_customer`): ad, telefon, mesaj izni tüm kayıtlarda; telefon değişince not ve borç tahsilatı taşınır; başka müşterinin numarasıysa onayla birleşir.
+- **Yedek indir** (Ayarlar): tüm tablolar tek .xlsx (src/backup.js, fflate). Son yedek tarihi cihazda (localStorage `thl-yedek`); 7 gün geçince Ciro'da hatırlatma; Cumartesi bildiriminde hatırlatma. Supabase ücretsiz planda otomatik yedek YOK (API: backups []).
+- Bekleyen: kullanıcının iPhone bildirimleri; Gökhan/Şadet geçici şifre değişimi (doğrulanamıyor); proje bitince Supabase erişim anahtarı silinecek.
