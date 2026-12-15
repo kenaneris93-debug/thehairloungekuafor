@@ -5,13 +5,13 @@ import './panel.css';
 const root = $('root');
 let debtSet = new Set(), cp = 'gun';
 const bt = ph => debtSet.has(phoneKey(ph)) ? debtTag(null, tl) : '';
-let advs = [];
+let advs = [], cols = [];
 let me = null, services = [], tickets = [], appts = [], picked = [], fromAppt = null, settings = null, staffAll = [], cal = null;
 
 async function load(sh = {}) {
   const monthStart = since('ay').toISOString();
   const n = new Date(), pm = ds(new Date(n.getFullYear(), n.getMonth() - 1, 1));
-  const [sv, tk, ap, se, sa, av, dk] = await Promise.all([
+  const [sv, tk, ap, se, sa, av, dk, co] = await Promise.all([
     must(sb.from('services').select('id,name,price,price_max,duration').eq('active', true).order('sort')),
     must(sb.from('tickets').select('id,appointment_id,customer_name,status,pay,opened_at,closed_at,phone,ticket_items(service_name,price)')
       .eq('staff_id', me.id).or(`status.eq.open,closed_at.gte."${monthStart}"`).order('opened_at', { ascending: false })),
@@ -22,8 +22,10 @@ async function load(sh = {}) {
     // Kendi avanslarım: bu ay ve geçen ay (RLS: çalışan yalnızca kendi kayıtlarını görür)
     must(sb.from('advances').select('id,day,amount,pay,note').eq('staff_id', me.id).gte('day', pm).order('day', { ascending: false })).catch(() => []),
     (sh.debt || must(sb.rpc('debt_keys'))).catch(() => []),
+    // Borcu tahsil edilen adisyonlarım: tahsil edildiği gün ciroma girer
+    must(sb.rpc('my_collections', { p_from: monthStart })).catch(() => []),
   ]);
-  advs = av; debtSet = new Set(dk.map(r => r.key));
+  advs = av; cols = co; debtSet = new Set(dk.map(r => r.key));
   const used = new Set(tk.map(t => t.appointment_id).filter(Boolean));
   services = sv; tickets = tk; appts = ap.filter(a => !used.has(a.id)); settings = se; staffAll = sa;
 }
@@ -46,15 +48,17 @@ function render() {
   const k = p => tickets.filter(t => t.status === 'closed' && new Date(t.closed_at) >= since(p));
   $('myKpi').innerHTML = [['Bugünkü cirom', 'gun'], ['Bu hafta', 'hafta'], ['Bu ay', 'ay']].map(([l, p]) => {
     const a = k(p);
-    return `<div class="kpi"><span>${l}</span><b>${tl(a.reduce((x, t) => x + sum(t), 0))}</b><span>${a.length} adisyon</span></div>`;
+    const paid = a.filter(t => t.pay !== 'Borç').reduce((x, t) => x + sum(t), 0), c = cols.filter(x => new Date(x.paid_at) >= since(p)).reduce((x, y) => x + y.amount, 0);
+    const dbt = a.filter(t => t.pay === 'Borç').reduce((x, t) => x + sum(t), 0);
+    return `<div class="kpi"><span>${l}</span><b>${tl(paid + c)}</b><span>${a.length} adisyon${c ? ` · tahsil edilen borç ${tl(c)}` : ''}${dbt ? ` · borç bekleyen ${tl(dbt)}` : ''}</span></div>`;
   }).join('');
   $('myAppts').innerHTML = appts.length ? appts.map(a => `<div class="tk"><header><b>${esc(hm(a.at))} · ${esc(a.customer_name)}${bt(a.phone)}</b><span class="tag">${esc(fmtD(a.day))}</span></header><p class="note" style="margin:6px 0 8px">${esc(a.service_name)} · ${a.duration} dk</p><button class="btn sm" data-fill="${a.id}">Bu randevudan adisyon aç</button></div>`).join('') : '<p class="empty">Onaylı randevun yok.</p>';
   const CP = [['gun', 'Bugün'], ['hafta', 'Bu hafta'], ['ay', 'Bu ay']];
   $('myCp').innerHTML = CP.map(([k, l]) => `<button class="chip" data-cp="${k}" aria-pressed="${cp === k}">${l}</button>`).join('');
   const cl = k(cp).sort((a, b) => new Date(b.closed_at) - new Date(a.closed_at));
   $('myClosed').innerHTML = cl.length ? '<div class="scroll"><table><tr><th>Zaman</th><th>Müşteri</th><th>Hizmet</th><th class="n">Tutar</th></tr>' +
-    cl.map(t => `<tr><td style="white-space:nowrap">${esc(fmtT(t.closed_at))}</td><td>${esc(t.customer_name)}</td><td>${esc(t.ticket_items.map(i => i.service_name).join(', '))}</td><td class="n">${tl(sum(t))}<br><span class="note">${esc(t.pay || '')}</span></td></tr>`).join('') +
-    `<tr><td colspan="3"><b>Toplam (${cl.length} adisyon)</b></td><td class="n"><b>${tl(cl.reduce((a, t) => a + sum(t), 0))}</b></td></tr></table></div>`
+    cl.map(t => `<tr><td style="white-space:nowrap">${esc(fmtT(t.closed_at))}</td><td>${esc(t.customer_name)}</td><td>${esc(t.ticket_items.map(i => i.service_name).join(', '))}</td><td class="n">${tl(sum(t))}<br><span class="note">${t.pay === 'Borç' ? 'Borç (ciroya tahsil edilince girer)' : esc(t.pay || '')}</span></td></tr>`).join('') +
+    `<tr><td colspan="3"><b>Toplam (${cl.length} adisyon)</b></td><td class="n"><b>${tl(cl.filter(t => t.pay !== 'Borç').reduce((a, t) => a + sum(t), 0))}</b>${cl.some(t => t.pay === 'Borç') ? `<br><small class="note">+ borç ${tl(cl.filter(t => t.pay === 'Borç').reduce((a, t) => a + sum(t), 0))}</small>` : ''}</td></tr></table></div>`
     : `<p class="empty">${CP.find(x => x[0] === cp)[1]} kapanan adisyonun yok.</p>`;
   const thisM = ds(new Date()).slice(0, 7), mName = m => new Date(m + '-01T12:00').toLocaleDateString('tr-TR', { month: 'long' });
   const cur = advs.filter(a => a.day.startsWith(thisM)), prev = advs.filter(a => !a.day.startsWith(thisM)), tot = a => a.reduce((x, y) => x + y.amount, 0);

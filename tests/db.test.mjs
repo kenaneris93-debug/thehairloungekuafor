@@ -312,15 +312,44 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok(!!(await fails_('anon', null, `select * from debt_keys()`)), 'Ziyaretçi borçluları göremez');
   const today = (await db.query(`select salon_today()::text d`)).rows[0].d;
   const before = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
-  ok(before.debt >= 2 * price && before.total - before.cash - before.card === before.debt, 'Borç ciroda sayılır, kasada sayılmaz');
+  ok(before.debt >= 2 * price && before.total === before.cash + before.card, 'Borç yazılan ciroya ve kasaya girmez');
+  const rr = (await as('authenticated', ADMIN, `select * from revenue_report(now() - interval '1 day')`)).rows.find(r => r.staff_id === me);
+  ok(rr && rr.debt >= 2 * price, 'Berber raporunda borç yazılan ayrıca görünür');
   ok(!!(await fails_('authenticated', ADMIN, `select pay_debt('5328887766',$1,'Nakit')`, [2 * price + 1])), 'Borçtan fazla tahsilat olmaz');
   ok(!!(await fails_('authenticated', MERT, `select pay_debt('5328887766',100,'Nakit')`)), 'Personel tahsilat yapamaz');
   ok(!!(await fails_('authenticated', ADMIN, `select forget_customer('5328887766')`)), 'Borçlu müşteri silinemez');
   await as('authenticated', ADMIN, `select pay_debt('5328887766',$1,'Nakit')`, [price]);
   const mid = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
   ok(mid.cash === before.cash + price && mid.debt_in === price, 'Tahsilat o günün nakit kasasına girer');
+  ok(mid.total === before.total + price && mid.net === before.net + price, 'Tahsilat o günün cirosuna girer');
+  const ms = mid.staff.find(x => x.id === me), bs = before.staff.find(x => x.id === me);
+  ok(ms.total === bs.total + price, 'Tahsilat borcu yazılan berberin cirosuna girer');
+  const rr2 = (await as('authenticated', ADMIN, `select * from revenue_report(now() - interval '1 day')`)).rows.find(r => r.staff_id === me);
+  ok(rr2.total === rr.total + price, 'Ciro sekmesinde berber cirosu tahsilatla artar');
+  const myc = (await as('authenticated', MERT, `select coalesce(sum(amount),0)::int s from my_collections(now() - interval '1 day')`)).rows[0].s;
+  ok(myc === price, 'Çalışan kendi tahsilatını görür');
+  ok(!!(await fails_('anon', null, `select * from my_collections(now())`)), 'Ziyaretçi tahsilat göremez');
   await as('authenticated', ADMIN, `select pay_debt('5328887766',$1,'Kart')`, [price]);
   ok((await as('authenticated', ADMIN, `select * from debt_list() where key='5328887766'`)).rows.length === 0, 'Borç bitince listeden çıkar');
+}
+
+// Borç tahsilatı birden fazla berbere: en eski borç önce kapanır
+{
+  const items = JSON.stringify([{ service_id: svc }]);
+  const mert = (await db.query(`select id from staff where name='Mert'`)).rows[0].id;
+  const emre = (await db.query(`select id from staff where name='Emre'`)).rows[0].id;
+  const price = (await db.query(`select price from services where id=$1`, [svc])).rows[0].price;
+  const a1 = (await as('authenticated', ADMIN, `select open_ticket('İki Berber','0532 444 55 66',false,$1,null,$2) id`, [items, emre])).rows[0].id;
+  await as('authenticated', ADMIN, `select close_ticket($1,'Borç','[]')`, [a1]);
+  const a2 = (await as('authenticated', ADMIN, `select open_ticket('İki Berber','0532 444 55 66',false,$1,null,$2) id`, [items, mert])).rows[0].id;
+  await as('authenticated', ADMIN, `select close_ticket($1,'Borç','[]')`, [a2]);
+  const today = (await db.query(`select salon_today()::text d`)).rows[0].d;
+  const b = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  await as('authenticated', ADMIN, `select pay_debt('5324445566',$1,'Nakit')`, [price + 100]);
+  const a = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  const d = id => a.staff.find(x => x.id === id).total - b.staff.find(x => x.id === id).total;
+  ok(d(emre) === price && d(mert) === 100, 'Kısmi tahsilat önce en eski borcun berberine, kalanı sonrakine yazılır');
+  await as('authenticated', ADMIN, `select pay_debt('5324445566',$1,'Kart')`, [price - 100]);
 }
 
 // Uzun süredir gelmeyenler

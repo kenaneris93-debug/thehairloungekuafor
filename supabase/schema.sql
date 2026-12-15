@@ -1285,3 +1285,123 @@ alter function public.salon_now_min() set search_path = public;
 alter function public.salon_today() set search_path = public;
 alter function public.tickets_debt_phone() set search_path = public;
 alter function public.tickets_lock() set search_path = public;
+
+-- =====================================================================
+-- BORÇ = TAHSİLAT ESASLI CİRO: borç yazılan adisyon ciroya ve kasaya girmez.
+-- Tahsil edildiğinde, tahsilat günü ciroya ve kasaya girer; berber cirosu,
+-- tahsilatın kapattığı borç adisyonunun berberine yazılır (en eski borç önce kapanır).
+create or replace function private.debt_alloc()
+returns table(pay_id uuid, paid_at timestamptz, pay text, ticket_id uuid, staff_id uuid, amount int)
+language sql stable security definer set search_path = public as $$
+  with t as (
+    select x.id, x.staff_id, x.k, x.amt,
+           sum(x.amt) over (partition by x.k order by x.closed_at, x.id) t_end
+    from (select t.id, t.staff_id, phone_key(t.phone) k, t.closed_at,
+                 (select coalesce(sum(i.price), 0) from ticket_items i where i.ticket_id = t.id)::int amt
+            from tickets t where t.status = 'closed' and t.pay = 'Borç' and phone_key(t.phone) is not null) x
+  ), p as (
+    select d.id, d.key k, d.amount, d.pay, d.paid_at,
+           sum(d.amount) over (partition by d.key order by d.paid_at, d.id) p_end
+    from debt_payments d
+  )
+  select p.id, p.paid_at, p.pay, t.id, t.staff_id,
+         (least(t.t_end, p.p_end) - greatest(t.t_end - t.amt, p.p_end - p.amount))::int
+  from p join t on t.k = p.k
+  where least(t.t_end, p.p_end) > greatest(t.t_end - t.amt, p.p_end - p.amount)
+$$;
+revoke all on function private.debt_alloc() from public, anon, authenticated;
+
+-- Berber bazında ciro (Ciro sekmesi): borç hariç adisyonlar + o aralıkta tahsil edilen borçlar
+drop function if exists public.revenue_report(timestamptz, timestamptz);
+create or replace function public.revenue_report(p_from timestamptz, p_to timestamptz default now() + interval '1 day')
+returns table(staff_id uuid, tickets int, total int, card int, list_total int, debt int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    with e as (
+      select t.staff_id s, t.id tk, i.price p, case when t.pay = 'Kart' then i.price else 0 end c,
+             case when t.pay = 'Borç' then 0 else i.list_price end l, case when t.pay = 'Borç' then i.price else 0 end d,
+             t.pay = 'Borç' b
+        from tickets t join ticket_items i on i.ticket_id = t.id
+       where t.status = 'closed' and t.closed_at >= p_from and t.closed_at < p_to
+      union all
+      select a.staff_id, null, a.amount, case when a.pay = 'Kart' then a.amount else 0 end, a.amount, 0, false
+        from private.debt_alloc() a where a.paid_at >= p_from and a.paid_at < p_to
+    )
+    select e.s, count(distinct e.tk)::int,
+      coalesce(sum(e.p) filter (where not e.b), 0)::int,
+      coalesce(sum(e.c), 0)::int, coalesce(sum(e.l), 0)::int, coalesce(sum(e.d), 0)::int
+    from e group by e.s;
+end $$;
+revoke execute on function public.revenue_report(timestamptz, timestamptz) from public, anon;
+grant execute on function public.revenue_report(timestamptz, timestamptz) to authenticated;
+
+-- Dönem raporu: ciro = nakit + kart adisyonlar + borç tahsilatları; borç yazılan bilgi olarak ayrı
+create or replace function public.period_report(p_from date, p_to date) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare r jsonb; rev jsonb; st jsonb; ex jsonb; cats jsonb; dp jsonb; av jsonb; open_n int; debt_open int;
+  cash int; card int; adv_cash int; total int; debt_in int;
+begin
+  if not (is_admin() or coalesce(auth.role(), '') = 'service_role') then raise exception 'Yetki yok'; end if;
+  select jsonb_build_object(
+      'paid', coalesce(sum(i.price) filter (where t.pay <> 'Borç'), 0), 'card', coalesce(sum(i.price) filter (where t.pay = 'Kart'), 0),
+      'cash', coalesce(sum(i.price) filter (where t.pay = 'Nakit'), 0), 'debt', coalesce(sum(i.price) filter (where t.pay = 'Borç'), 0),
+      'list_total', coalesce(sum(i.list_price) filter (where t.pay <> 'Borç'), 0), 'tickets', count(distinct t.id))
+    into rev
+    from tickets t join ticket_items i on i.ticket_id = t.id
+    where t.status = 'closed' and (t.closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to;
+  select jsonb_build_object('cash', coalesce(sum(amount) filter (where pay = 'Nakit'), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0))
+    into dp from debt_payments where (paid_at at time zone 'Europe/Istanbul')::date between p_from and p_to;
+  select jsonb_build_object('total', coalesce(sum(amount), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0))
+    into av from advances where day between p_from and p_to;
+  select coalesce(jsonb_agg(x order by x.total desc, x.name), '[]') into st from (
+    select s.id, s.name,
+           (coalesce(tk.total, 0) + coalesce(al.total, 0))::int total, coalesce(tk.n, 0)::int tickets,
+           (coalesce(tk.card, 0) + coalesce(al.card, 0))::int card,
+           (select coalesce(sum(a.amount), 0)::int from advances a where a.staff_id = s.id and a.day between p_from and p_to) adv
+    from staff s
+    left join (select t.staff_id, count(distinct t.id) n,
+                      sum(i.price) filter (where t.pay <> 'Borç') total, sum(i.price) filter (where t.pay = 'Kart') card
+                 from tickets t join ticket_items i on i.ticket_id = t.id
+                where t.status = 'closed' and (t.closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to
+                group by t.staff_id) tk on tk.staff_id = s.id
+    left join (select a.staff_id, sum(a.amount) total, sum(a.amount) filter (where a.pay = 'Kart') card
+                 from private.debt_alloc() a
+                where (a.paid_at at time zone 'Europe/Istanbul')::date between p_from and p_to
+                group by a.staff_id) al on al.staff_id = s.id
+    where s.active or tk.n > 0 or al.total > 0) x;
+  select jsonb_build_object('total', coalesce(sum(amount), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0))
+    into ex from expenses where day between p_from and p_to;
+  select coalesce(jsonb_agg(jsonb_build_object('category', category, 'total', tot) order by tot desc), '[]') into cats
+    from (select category, sum(amount)::int tot from expenses where day between p_from and p_to group by category) c;
+  select count(*) into open_n from tickets where status = 'open';
+  select coalesce(sum(debt), 0)::int into debt_open from private.debt_balances();
+  debt_in := (dp->>'cash')::int + (dp->>'card')::int;
+  cash := (rev->>'cash')::int + (dp->>'cash')::int;
+  card := (rev->>'card')::int + (dp->>'card')::int;
+  total := (rev->>'paid')::int + debt_in;
+  adv_cash := (av->>'total')::int - (av->>'card')::int;
+  r := jsonb_build_object('from', p_from, 'to', p_to,
+    'total', total, 'card', card, 'cash', cash,
+    'debt', (rev->>'debt')::int, 'debt_in', debt_in, 'debt_open', debt_open,
+    'list_total', (rev->>'list_total')::int + debt_in, 'tickets', (rev->>'tickets')::int, 'staff', st,
+    'exp_total', (ex->>'total')::int, 'exp_card', (ex->>'card')::int, 'exp_cash', (ex->>'total')::int - (ex->>'card')::int,
+    'exp_by_cat', cats,
+    'adv_total', (av->>'total')::int, 'adv_card', (av->>'card')::int, 'adv_cash', adv_cash,
+    'net', total - (ex->>'total')::int - (av->>'total')::int,
+    'cash_net', cash - ((ex->>'total')::int - (ex->>'card')::int) - adv_cash,
+    'open_tickets', open_n);
+  return r;
+end $$;
+
+-- Çalışan paneli: kendi borç tahsilatlarım (cirom bunlarla birlikte hesaplanır)
+create or replace function public.my_collections(p_from timestamptz)
+returns table(paid_at timestamptz, amount int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if my_staff_id() is null then raise exception 'Yetki yok'; end if;
+  return query select a.paid_at, a.amount from private.debt_alloc() a where a.staff_id = my_staff_id() and a.paid_at >= p_from;
+end $$;
+revoke execute on function public.my_collections(timestamptz) from public, anon;
+grant execute on function public.my_collections(timestamptz) to authenticated;
