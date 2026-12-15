@@ -108,6 +108,15 @@ async function showCustomer(key) {
   try {
     const [H, note] = await Promise.all([must(sb.rpc('customer_history', { p_key: key })), must(sb.rpc('get_note', { p_phone: c.phone }))]);
     $('mDet').innerHTML = `<div class="box"><div class="ptitle" style="margin:0 0 8px"><h3 style="margin:0">${esc(c.name)}</h3><a class="btn sm" style="background:#1c9e4f;color:#fff" href="${wa(c.phone, `Merhaba ${hitap(c.name)}, `)}" target="_blank" rel="noopener">WhatsApp</a></div>
+      <details id="mEd" style="margin:0 0 14px"><summary class="btn ghost sm" style="color:var(--ink);display:inline-flex">✎ Bilgileri düzenle</summary>
+        <div class="grid2" style="gap:0 12px;margin-top:8px">
+          <div><label for="mEdN">Ad soyad</label><input id="mEdN" maxlength="80" value="${esc(c.name)}" autocomplete="off"></div>
+          <div><label for="mEdP">Telefon</label><input id="mEdP" inputmode="tel" value="${esc(c.phone)}" autocomplete="off"></div>
+        </div>
+        <label class="chk"><input type="checkbox" id="mEdC" ${c.consent ? 'checked' : ''}>Mesaj izni var (WhatsApp ile bilgi gönderilebilir)</label>
+        <p class="note" style="margin:6px 0">Değişiklik bu müşterinin tüm randevu ve adisyonlarına uygulanır. Telefon değişirse not ve borç da yeni numaraya taşınır.</p>
+        <button class="btn sm" id="mEdSave" type="button">Kaydet</button> <span class="err" id="mEdMsg"></span>
+      </details>
       <label for="mNote" style="margin-top:0">Müşteri notu <span class="note">(berberler de görür; örn. "yanlar 0 numara, sakal kısa")</span></label>
       <div class="cd-add" style="margin-bottom:12px"><input id="mNote" maxlength="500" value="${esc(note || '')}" placeholder="Not yok"><button class="btn sm" id="mNoteSave" type="button">Kaydet</button></div>
       ${D.debt?.has(key) ? `<p class="warn" style="margin:0 0 8px">Ödenmemiş borç: ${tl(D.debt.get(key))} · Tahsilat için üstteki Borç defterini kullanın.</p>` : ''}<p class="note" style="margin:0 0 12px">${esc(c.phone)} · ${c.visits} geliş · toplam ${tl(c.total)}${c.visits ? ` · ortalama ${tl(Math.round(c.total / c.visits))}` : ''}</p>
@@ -117,6 +126,27 @@ async function showCustomer(key) {
         <button class="btn sm" id="mForget" style="background:#c8202f;color:#fff">Bu müşterinin kişisel verilerini sil</button></details></div>`;
     $('mDet').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (err) { $('mDet').innerHTML = `<p class="err">${esc(errText(err))}</p>`; }
+}
+async function editCustomer(merge = false) {
+  const c = custs.find(x => x.key === custKey); if (!c) return;
+  const nm = $('mEdN').value.trim(), ph = $('mEdP').value.trim(), cs = $('mEdC').checked, b = $('mEdSave');
+  if (nm.length < 2) { $('mEdMsg').textContent = 'Adı yazın.'; return; }
+  if (ph.replace(/\D/g, '').length < 10) { $('mEdMsg').textContent = 'Telefon numarası eksik görünüyor.'; return; }
+  b.disabled = true; $('mEdMsg').textContent = '';
+  try {
+    const nk = await must(sb.rpc('edit_customer', { p_key: custKey, p_name: nm, p_phone: ph, p_consent: cs, p_merge: merge }));
+    flash = { title: `${nm} bilgileri güncellendi.`, note: nk !== c.key ? 'Telefon değişti; not ve borç yeni numaraya taşındı.' : '' };
+    $('mQ').value = ''; await refresh(); await loadCustomers();
+    if (custs.some(x => x.key === nk)) await showCustomer(nk); else { $('mDet').innerHTML = ''; custKey = null; }
+  } catch (err) {
+    const m = /BIRLESTIR:(.*)/.exec(err.message || '');
+    if (m && !merge) {
+      b.disabled = false;
+      if (window.confirm(`${ph} numarası zaten "${m[1].trim()}" adlı müşteriye kayıtlı.\n\nDevam ederseniz iki müşteri tek kişi olarak birleşir (geçmiş, not ve borç birleşir) ve adı "${nm}" olur. Birleştirilsin mi?`)) return editCustomer(true);
+      return;
+    }
+    $('mEdMsg').textContent = 'Kaydedilemedi: ' + errText(err); b.disabled = false;
+  }
 }
 async function forgetCustomer() {
   const c = custs.find(x => x.key === custKey); if (!c) return;
@@ -458,6 +488,7 @@ function bind() {
     const mc = e.target.closest('[data-cust]');
     if (mc) return showCustomer(mc.dataset.cust);
     if (e.target.closest('#mForget')) return forgetCustomer();
+    if (e.target.closest('#mEdSave')) return editCustomer();
     if (e.target.closest('#mNoteSave')) {
       const c = custs.find(x => x.key === custKey); const b = $('mNoteSave');
       try { await must(sb.rpc('save_note', { p_phone: c.phone, p_note: $('mNote').value })); b.textContent = '✓ Kaydedildi'; setTimeout(() => { b.textContent = 'Kaydet'; }, 1800); }

@@ -383,6 +383,31 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok((await db.query(`select count(*)::int c from advances`)).rows[0].c === 0, 'Yönetici avans siler');
 }
 
+// Müşteri bilgilerini düzelt
+{
+  const items = JSON.stringify([{ service_id: svc }]);
+  const t = (await as('authenticated', MERT, `select open_ticket('ahmet yilmaz','0533 100 20 30',false,$1) id`, [items])).rows[0].id;
+  await as('authenticated', ADMIN, `select close_ticket($1,'Borç','[]')`, [t]);
+  await as('authenticated', ADMIN, `select save_note('0533 100 20 30','kısa kesim')`);
+  await as('authenticated', ADMIN, `select pay_debt('5331002030', 100, 'Nakit')`);
+  ok(!!(await fails_('authenticated', MERT, `select edit_customer('5331002030','Ahmet Yılmaz','0533 100 20 30',true)`)), 'Personel müşteri bilgisi değiştiremez');
+  await as('authenticated', ADMIN, `select edit_customer('5331002030','Ahmet Yılmaz','0533 100 20 30',true)`);
+  const r = (await db.query(`select customer_name, consent from tickets where id=$1`, [t])).rows[0];
+  ok(r.customer_name === 'Ahmet Yılmaz' && r.consent === true, 'Yönetim adı ve mesaj iznini düzeltir');
+  const nk = (await as('authenticated', ADMIN, `select edit_customer('5331002030','Ahmet Yılmaz','0533 999 88 77',true) k`)).rows[0].k;
+  const note = (await db.query(`select note from customer_notes where key='5339998877'`)).rows[0]?.note;
+  const dp = (await db.query(`select count(*)::int c from debt_payments where key='5339998877'`)).rows[0].c;
+  ok(nk === '5339998877' && note === 'kısa kesim' && dp === 1, 'Telefon değişince not ve borç tahsilatı yeni numaraya taşınır');
+  const bal = (await as('authenticated', ADMIN, `select debt from debt_list() where key='5339998877'`)).rows[0]?.debt;
+  ok(bal > 0, 'Borç bakiyesi yeni numarada devam eder');
+  const t2 = (await as('authenticated', MERT, `select open_ticket('Başka Kişi','0544 111 22 33',false,$1) id`, [items])).rows[0].id;
+  await as('authenticated', ADMIN, `select close_ticket($1,'Nakit','[]')`, [t2]);
+  const e = await fails_('authenticated', ADMIN, `select edit_customer('5339998877','Ahmet Yılmaz','0544 111 22 33',true)`);
+  ok(!!e && e.includes('BIRLESTIR:Başka Kişi'), 'Başka müşterinin numarasına geçiş onaysız reddedilir');
+  await as('authenticated', ADMIN, `select edit_customer('5339998877','Ahmet Yılmaz','0544 111 22 33',true,true)`);
+  ok((await db.query(`select count(distinct customer_name)::int c from tickets where phone_key(phone)='5441112233'`)).rows[0].c === 1, 'Onaylı birleştirmede tek müşteri olur');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

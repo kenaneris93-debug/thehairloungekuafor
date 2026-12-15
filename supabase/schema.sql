@@ -1220,3 +1220,45 @@ begin
     'open_tickets', open_n);
   return r;
 end $$;
+
+-- Müşteri bilgilerini düzelt (yalnızca yönetim): ad, telefon, mesaj izni tüm randevu ve adisyonlarda güncellenir.
+-- Telefon değişirse not ve borç tahsilatları yeni numaraya taşınır. Yeni numara başka müşteride kayıtlıysa
+-- p_merge = true olmadan reddedilir (iki müşteri birleşir).
+create or replace function public.edit_customer(p_key text, p_name text, p_phone text, p_consent boolean, p_merge boolean default false)
+returns text language plpgsql security definer set search_path = public as $$
+declare nm text := trim(coalesce(p_name, '')); ph text := trim(coalesce(p_phone, '')); nk text := phone_key(p_phone);
+  other text; n int; m int; old_note text; new_note text;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_key is null or length(p_key) < 10 then raise exception 'Geçersiz müşteri'; end if;
+  if length(nm) not between 2 and 80 then raise exception 'Ad 2-80 karakter olmalı'; end if;
+  if length(regexp_replace(ph, '\D', '', 'g')) not between 10 and 13 then raise exception 'Telefon numarası eksik veya hatalı'; end if;
+  if nk <> p_key and not coalesce(p_merge, false) then
+    select x.nm into other from (
+      select customer_name nm, created_at ts from appointments where phone_key(phone) = nk
+      union all select customer_name, opened_at from tickets where phone_key(phone) = nk) x order by x.ts desc limit 1;
+    if other is not null then raise exception 'BIRLESTIR:%', other; end if;
+  end if;
+  update appointments set customer_name = nm, phone = ph, consent = coalesce(p_consent, consent) where phone_key(phone) = p_key;
+  get diagnostics n = row_count;
+  update tickets set customer_name = nm, phone = ph, consent = coalesce(p_consent, consent) where phone_key(phone) = p_key;
+  get diagnostics m = row_count;
+  if n + m = 0 then raise exception 'Müşteri bulunamadı'; end if;
+  if nk <> p_key then
+    -- birleşmede diğer müşterinin kayıtları da yeni ada geçer
+    update appointments set customer_name = nm, consent = coalesce(p_consent, consent) where phone_key(phone) = nk;
+    update tickets set customer_name = nm, consent = coalesce(p_consent, consent) where phone_key(phone) = nk;
+    select note into old_note from customer_notes where key = p_key;
+    select note into new_note from customer_notes where key = nk;
+    if old_note is not null then
+      delete from customer_notes where key = p_key;
+      insert into customer_notes(key, note, updated_by)
+        values (nk, left(concat_ws(' · ', new_note, old_note), 500), auth.uid())
+      on conflict (key) do update set note = excluded.note, updated_at = now(), updated_by = auth.uid();
+    end if;
+    update debt_payments set key = nk where key = p_key;
+  end if;
+  return nk;
+end $$;
+revoke execute on function public.edit_customer(text, text, text, boolean, boolean) from public, anon;
+grant execute on function public.edit_customer(text, text, text, boolean, boolean) to authenticated;
