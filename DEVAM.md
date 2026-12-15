@@ -98,4 +98,7 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - **Yenile** hızlandı: panel + takvim verisi tek turda paralel; tekrar eden istekler paylaşılıyor; düğme "Yenileniyor…" gösteriyor ve üst üste yüklemeyi engelliyor.
 - **Müşteri bilgilerini düzenle** (yalnızca yönetim, `edit_customer`): ad, telefon, mesaj izni tüm kayıtlarda; telefon değişince not ve borç tahsilatı taşınır; başka müşterinin numarasıysa onayla birleşir.
 - **Yedek indir** (Ayarlar): tüm tablolar tek .xlsx (src/backup.js, fflate). Son yedek tarihi cihazda (localStorage `thl-yedek`); 7 gün geçince Ciro'da hatırlatma; Cumartesi bildiriminde hatırlatma. Supabase ücretsiz planda otomatik yedek YOK (API: backups []).
-- Bekleyen: kullanıcının iPhone bildirimleri; Gökhan/Şadet geçici şifre değişimi (doğrulanamıyor); proje bitince Supabase erişim anahtarı silinecek.
+- iPhone bildirimleri 15 Aralık'ta doğrulandı (test bildirimi geldi).
+- Bekleyen: Gökhan/Şadet geçici şifre değişimi (doğrulanamıyor); proje bitince Supabase erişim anahtarı silinecek.
+- **Online randevu özeti** (site): "Devam · özeti gör" → ad, telefon, hizmet, berber, gün, saat; her satırda Düzelt; "Onayla ve talebi gönder". Gönderimden sonra müşteri değiştiremez (kimlik doğrulama yok), değişiklik WhatsApp'tan.
+- **Şifre değiştir**: canlı 8 karakter sayacı ve eşleşme kontrolü; Supabase password_min_length = 8.
