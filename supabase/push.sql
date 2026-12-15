@@ -136,3 +136,6 @@ begin
 end $$;
 drop trigger if exists adv_events on public.advances;
 create trigger adv_events after insert on public.advances for each row execute function private.adv_events();
+
+-- GÜVENLİK: arama yolu sabit
+alter function private.appt_reset_reminder() set search_path = public, private;

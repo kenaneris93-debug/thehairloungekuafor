@@ -1272,3 +1272,16 @@ create policy adv_ins on public.advances for insert to authenticated
 drop policy if exists notes_admin_read on public.customer_notes;
 create policy notes_admin_read on public.customer_notes for select to authenticated using (is_admin());
 grant select on public.customer_notes to authenticated;
+
+-- GÜVENLİK: fonksiyonların arama yolu sabit (Supabase güvenlik uyarısı)
+alter function public.advances_lock() set search_path = public;
+alter function public.appt_cancel_stamp() set search_path = public;
+alter function public.appt_wa_reset() set search_path = public;
+alter function public.closed_day_guard() set search_path = public;
+alter function public.debt_payments_lock() set search_path = public;
+alter function public.expenses_lock() set search_path = public;
+alter function public.phone_key(text) set search_path = public;
+alter function public.salon_now_min() set search_path = public;
+alter function public.salon_today() set search_path = public;
+alter function public.tickets_debt_phone() set search_path = public;
+alter function public.tickets_lock() set search_path = public;

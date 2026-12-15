@@ -420,6 +420,14 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok((await as('authenticated', MERT, `select count(*)::int c from customer_notes`)).rows[0].c === 0, 'Personel notları toplu okuyamaz');
 }
 
+// Güvenlik: ziyaretçi çalışan e-postalarını göremez
+{
+  ok(!!(await fails_('anon', null, `select email from staff`)), 'Ziyaretçi çalışan e-postasını okuyamaz');
+  ok(!!(await fails_('anon', null, `select user_id from staff`)), 'Ziyaretçi çalışan kullanıcı kimliğini okuyamaz');
+  ok((await as('anon', null, `select id, name, title, start_time, end_time, off_day, sort from staff where active order by sort`)).rows.length >= 1, 'Site çalışan listesini (ad, unvan, saat) okuyabilir');
+  ok((await as('authenticated', ADMIN, `select email from staff limit 1`)).rows.length === 1, 'Yönetim e-postaları görür');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);
