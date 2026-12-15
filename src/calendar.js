@@ -28,23 +28,26 @@ export function calendar(host, opt) {
   const staffList = () => opt.ctx().staff.filter(s => s.active && (!opt.myStaff || s.id === opt.myStaff));
   const name = id => (opt.ctx().staff.find(s => s.id === id) || { name: '?' }).name;
 
-  async function load() {
+  // sh: panelin zaten çektiği veriler (gelmedi sayıları, borçlar) — aynı isteği iki kez atmamak için
+  async function load(sh = {}) {
     const days = range();
-    st.appts = await must(sb.from('appointments').select('*')
-      .gte('day', ds(days[0])).lte('day', ds(days[days.length - 1]))
-      .in('status', ['approved', 'pending', 'noshow']).order('at'));
-    try { st.ns = new Map((await must(sb.rpc('noshow_counts'))).map(r => [r.key, r.n])); } catch { st.ns = new Map(); }
-    try { st.debt = new Map((await must(sb.rpc('debt_keys'))).map(r => [r.key, r.debt])); } catch { st.debt = new Map(); }
+    const d0 = new Date(days[0]); d0.setHours(0, 0, 0, 0); const d1 = new Date(days[days.length - 1]); d1.setHours(24, 0, 0, 0);
+    const soft = (p, f) => Promise.resolve(p).then(f, () => f([]));
+    const [appts, ns, debt, walk] = await Promise.all([
+      must(sb.from('appointments').select('*')
+        .gte('day', ds(days[0])).lte('day', ds(days[days.length - 1]))
+        .in('status', ['approved', 'pending', 'noshow']).order('at')),
+      soft(sh.ns || must(sb.rpc('noshow_counts')), L => new Map(L.map(r => [r.key, r.n]))),
+      soft(sh.debt || must(sb.rpc('debt_keys')), L => new Map(L.map(r => [r.key, r.debt]))),
+      // Randevusuz (kapıdan gelen) adisyonlar: açıldığı saatte takvimde gösterilir
+      soft(must(sb.from('tickets').select('id,customer_name,staff_id,status,opened_at,ticket_items(service_name)')
+        .is('appointment_id', null).gte('opened_at', d0.toISOString()).lt('opened_at', d1.toISOString()).order('opened_at')), L => L),
+    ]);
+    st.appts = appts; st.ns = ns; st.debt = debt;
+    st.walk = walk.map(t => { const o = new Date(t.opened_at);
+      return { ...t, day: ds(o), m: o.getHours() * 60 + o.getMinutes(),
+        get duration() { const sv = opt.ctx().services || []; return t.ticket_items.reduce((a, i) => a + ((sv.find(s => s.name === i.service_name) || {}).duration || 30), 0) || 30; } }; });
     const ids = st.appts.map(x => x.id);
-    // Randevusuz (kapıdan gelen) adisyonlar: açıldığı saatte takvimde gösterilir
-    try {
-      const d0 = new Date(days[0]); d0.setHours(0, 0, 0, 0); const d1 = new Date(days[days.length - 1]); d1.setHours(24, 0, 0, 0);
-      st.walk = (await must(sb.from('tickets').select('id,customer_name,staff_id,status,opened_at,ticket_items(service_name)')
-        .is('appointment_id', null).gte('opened_at', d0.toISOString()).lt('opened_at', d1.toISOString()).order('opened_at')))
-        .map(t => { const o = new Date(t.opened_at), sv = opt.ctx().services;
-          const dur = t.ticket_items.reduce((a, i) => a + ((sv.find(s => s.name === i.service_name) || {}).duration || 30), 0) || 30;
-          return { ...t, day: ds(o), m: o.getHours() * 60 + o.getMinutes(), duration: dur }; });
-    } catch { st.walk = []; }
     // Randevunun adisyonu: açık ya da kapalı. Kapalı = tamamlandı.
     st.tk = new Map(ids.length ? (await must(sb.from('tickets').select('appointment_id,status').in('appointment_id', ids))).map(t => [t.appointment_id, t.status]) : []);
     st.paid = new Set([...st.tk].filter(([, s]) => s === 'closed').map(([id]) => id));
@@ -187,6 +190,10 @@ export function calendar(host, opt) {
     try { await load(); } catch (e) { opt.notify({ title: 'Takvim yüklenemedi', note: errText(e), err: true }); }
     render();
   }
+  // Panel yenilemesi için: yalnızca veriyi getirir (çizimi panel kendi verisi gelince yapar)
+  async function fetch(sh) {
+    try { await load(sh); return true; } catch (e) { opt.notify({ title: 'Takvim yüklenemedi', note: errText(e), err: true }); return false; }
+  }
 
   host.addEventListener('click', async e => {
     const t = e.target;
@@ -277,5 +284,5 @@ export function calendar(host, opt) {
     const n = new Date(), m = Math.ceil((n.getHours() * 60 + n.getMinutes() + 1) / 30) * 30;
     if (m < 24 * 60) { $('aD').value = ds(n); $('aT').value = fromM(m); }
   }
-  return { reload, render, checkout, add, isPaid: id => st.tk.has(id) };
+  return { reload, fetch, render, checkout, add, isPaid: id => st.tk.has(id) };
 }

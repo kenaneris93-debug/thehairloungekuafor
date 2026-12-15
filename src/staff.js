@@ -8,9 +8,10 @@ const bt = ph => debtSet.has(phoneKey(ph)) ? debtTag(null, tl) : '';
 let advs = [];
 let me = null, services = [], tickets = [], appts = [], picked = [], fromAppt = null, settings = null, staffAll = [], cal = null;
 
-async function load() {
+async function load(sh = {}) {
   const monthStart = since('ay').toISOString();
-  const [sv, tk, ap, se, sa] = await Promise.all([
+  const n = new Date(), pm = ds(new Date(n.getFullYear(), n.getMonth() - 1, 1));
+  const [sv, tk, ap, se, sa, av, dk] = await Promise.all([
     must(sb.from('services').select('id,name,price,price_max,duration').eq('active', true).order('sort')),
     must(sb.from('tickets').select('id,appointment_id,customer_name,status,pay,opened_at,closed_at,phone,ticket_items(service_name,price)')
       .eq('staff_id', me.id).or(`status.eq.open,closed_at.gte."${monthStart}"`).order('opened_at', { ascending: false })),
@@ -18,11 +19,11 @@ async function load() {
       .eq('staff_id', me.id).eq('status', 'approved').gte('day', ds(new Date())).order('day').order('at').limit(20)),
     must(sb.from('settings').select('hours,addr').eq('id', 1).single()),
     must(sb.from('staff').select('id,name,active').order('sort')),
+    // Kendi avanslarım: bu ay ve geçen ay (RLS: çalışan yalnızca kendi kayıtlarını görür)
+    must(sb.from('advances').select('id,day,amount,pay,note').eq('staff_id', me.id).gte('day', pm).order('day', { ascending: false })).catch(() => []),
+    (sh.debt || must(sb.rpc('debt_keys'))).catch(() => []),
   ]);
-  // Kendi avanslarım: bu ay ve geçen ay (RLS: çalışan yalnızca kendi kayıtlarını görür)
-  const n = new Date(), pm = ds(new Date(n.getFullYear(), n.getMonth() - 1, 1));
-  try { advs = await must(sb.from('advances').select('id,day,amount,pay,note').eq('staff_id', me.id).gte('day', pm).order('day', { ascending: false })); } catch { advs = []; }
-  try { debtSet = new Set((await must(sb.rpc('debt_keys'))).map(r => r.key)); } catch { debtSet = new Set(); }
+  advs = av; debtSet = new Set(dk.map(r => r.key));
   const used = new Set(tk.map(t => t.appointment_id).filter(Boolean));
   services = sv; tickets = tk; appts = ap.filter(a => !used.has(a.id)); settings = se; staffAll = sa;
 }
@@ -112,9 +113,20 @@ function bind() {
   });
 }
 
-async function refresh() {
+// Panel ve takvim verisi aynı anda gelir; yenileme sürerken gelen istek bittikten sonra bir kez daha çalışır
+let rP = null, rAgain = false;
+async function refreshOnce() {
   await wake();
-  try { await load(); render(); if (cal) await cal.reload(); } catch (e) { $('formMsg').textContent = 'Yenilenemedi: ' + errText(e); }
+  const sh = { debt: must(sb.rpc('debt_keys')) }; sh.debt.catch(() => {});
+  try {
+    const [, calOk] = await Promise.all([load(sh), cal ? cal.fetch(sh) : false]);
+    render(); if (calOk) cal.render();
+  } catch (e) { $('formMsg').textContent = 'Yenilenemedi: ' + errText(e); }
+}
+function refresh() {
+  if (rP) { rAgain = true; return rP; }
+  rP = (async () => { do { rAgain = false; await refreshOnce(); } while (rAgain); })().finally(() => { rP = null; });
+  return rP;
 }
 
 (async () => {

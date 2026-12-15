@@ -28,9 +28,11 @@ const monShift = (m, n) => { const [y, mo] = m.split('-').map(Number); const x =
 const monName = m => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' }); };
 const clash = a => D.approved.some(x => x.staff_id === a.staff_id && x.day === a.day && x.id !== a.id && toM(a.at) < toM(x.at) + x.duration && toM(x.at) < toM(a.at) + a.duration);
 
-async function load() {
+const shared = () => { const sh = { ns: must(sb.rpc('noshow_counts')), debt: must(sb.rpc('debt_keys')) }; sh.ns.catch(() => {}); sh.debt.catch(() => {}); return sh; };
+async function load(sh = shared()) {
   const today = ds(new Date());
-  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent] = await Promise.all([
+  const mid = new Date(); mid.setHours(0, 0, 0, 0);
+  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk] = await Promise.all([
     must(sb.from('settings').select('*').eq('id', 1).single()),
     must(sb.from('services').select('*').eq('active', true).order('sort')),
     must(sb.from('staff').select('*').order('sort')),
@@ -41,22 +43,20 @@ async function load() {
       return must(sb.from('tickets').select('*,ticket_items(*)').eq('status', 'closed').gte('closed_at', d0.toISOString()).lt('closed_at', d1.toISOString()).order('closed_at', { ascending: false })); })(),
     must(sb.rpc('revenue_report', { p_from: since(period).toISOString() })),
     must(sb.from('appointments').select('*').eq('status', 'cancelled').eq('wa_sent', 'ok').gte('day', today).order('day').order('at')),
-  ]);
-  const [week, dayRep, closing, expenses] = await Promise.all([
     must(sb.rpc('week_report', { p_monday: wk })),
     must(sb.rpc('period_report', { p_from: today, p_to: today })),
     must(sb.from('day_closings').select('day,closed_at,totals').eq('day', today).maybeSingle()),
     must(sb.from('expenses').select('*').gte('day', wk).lte('day', addD(wk, 6)).order('day', { ascending: false }).order('created_at', { ascending: false })),
-  ]);
-  const mid = new Date(); mid.setHours(0, 0, 0, 0);
-  const [cxToday, nsToday, nsc] = await Promise.all([
     must(sb.from('appointments').select('*').eq('status', 'cancelled').gte('cancelled_at', mid.toISOString()).order('cancelled_at', { ascending: false })),
     must(sb.from('appointments').select('*').eq('status', 'noshow').eq('day', today).order('at')),
-    must(sb.rpc('noshow_counts')),
+    sh.ns,
+    must(sb.from('advances').select('*').gte('day', avMon + '-01').lte('day', monEnd(avMon)).order('day', { ascending: false }).order('created_at', { ascending: false })),
+    must(sb.from('expenses').select('category').gte('day', addD(today, -120)).order('created_at', { ascending: false }).limit(300)),
+    sh.debt,
   ]);
-  D.adv = await must(sb.from('advances').select('*').gte('day', avMon + '-01').lte('day', monEnd(avMon)).order('day', { ascending: false }).order('created_at', { ascending: false }));
-  D.cats = [...new Set((await must(sb.from('expenses').select('category').gte('day', addD(today, -120)).order('created_at', { ascending: false }).limit(300))).map(x => x.category))];
-  D.debt = new Map((await must(sb.rpc('debt_keys'))).map(r => [r.key, r.debt]));
+  D.adv = adv;
+  D.cats = [...new Set(catRows.map(x => x.category))];
+  D.debt = new Map(dk.map(r => [r.key, r.debt]));
   D.cx = [...cxToday.map(a => ({ a, kind: 'iptal' })), ...nsToday.map(a => ({ a, kind: 'gelmedi' }))];
   D.ns = new Map(nsc.map(r => [r.key, r.n]));
   Object.assign(D, { week, dayRep, closing, expenses, today });
@@ -609,10 +609,23 @@ async function markWa(id, kind) {
   catch (err) { flash = { title: 'Mesaj durumu kaydedilemedi', note: errText(err), err: true }; render(); }
 }
 
-async function refresh() {
+// Yenileme: panel ve takvim verisi aynı anda (tek turda) gelir. Yenileme sürerken yeni istek gelirse
+// (ör. bir işlemden sonra) sonuncusu bittiğinde bir kez daha yenilenir; üst üste yükleme olmaz.
+let rP = null, rAgain = false;
+async function refreshOnce() {
   await wake();
-  try { await load(); render(); if (cal) await cal.reload(); }
-  catch (e) { flash = { title: 'Veriler yüklenemedi', note: errText(e), err: true }; render(); }
+  const sh = shared();
+  try {
+    const [, calOk] = await Promise.all([load(sh), cal ? cal.fetch(sh) : false]);
+    render(); if (calOk) cal.render();
+  } catch (e) { flash = { title: 'Veriler yüklenemedi', note: errText(e), err: true }; render(); }
+}
+function refresh() {
+  if (rP) { rAgain = true; return rP; }
+  const b = $('refresh'); if (b) { b.disabled = true; b.textContent = 'Yenileniyor…'; }
+  rP = (async () => { do { rAgain = false; await refreshOnce(); } while (rAgain); })()
+    .finally(() => { rP = null; const x = $('refresh'); if (x) { x.disabled = false; x.textContent = 'Yenile'; } });
+  return rP;
 }
 
 (async () => {
