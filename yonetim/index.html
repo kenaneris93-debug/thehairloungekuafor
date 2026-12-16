@@ -29,9 +29,27 @@
   <div class="tabs" id="tabs"></div>
   <div id="flash"></div>
   <section id="t-ciro" hidden>
+    <div class="seg sub" id="ciroSub" role="tablist" aria-label="Ciro bölümleri"></div>
+    <div data-sub="bugun">
     <div class="box day" id="dayBox"></div>
-    <div class="grid2" style="margin:24px 0">
-      <div class="box" id="hafta"></div>
+    <h3 style="margin:24px 0 12px">Ciro raporu</h3>
+    <div class="seg" id="period"></div>
+    <div class="kpis" id="salonKpi"></div>
+    <div class="box" style="margin-bottom:24px"><h3>Çalışan cirosu</h3><div class="bars" id="bars"></div></div>
+    </div>
+    <div data-sub="dokum" hidden>
+    <div class="box"><h3>Günlük döküm</h3>
+      <p class="note" style="margin:2px 0 10px">Her gün kim ne kadar ciro yaptı. Borç yazılanlar ciroda değil; tahsil edildiği gün girer.</p>
+      <div class="seg" id="dkR"></div>
+      <div class="scroll" id="dkTbl"></div>
+    </div>
+    </div>
+    <div data-sub="hafta" hidden>
+    <div class="box" id="hafta" style="margin-bottom:24px"></div>
+    <div class="box" id="payBox"></div>
+    </div>
+    <div data-sub="gider" hidden>
+    <div class="grid2">
       <div class="box"><h3>Gider ekle</h3>
         <form id="exF" class="exf">
           <div class="grid2" style="gap:0 12px">
@@ -40,19 +58,19 @@
             <div><label for="exN">Açıklama (isteğe bağlı)</label><input id="exN" maxlength="200" placeholder="Örn. şampuan, elektrik" autocomplete="off"></div>
             <div><label for="exD">Tarih</label><input id="exD" type="date" required></div>
           </div>
-          <div class="paybar" style="margin-top:12px"><button class="btn" type="submit" data-exp="Nakit">Ekle · Nakit</button><button class="btn" type="submit" data-exp="Kart">Ekle · Kart</button></div>
-          <p class="note" id="exMsg">Kasadan ödenenler için "Nakit", kartla ödenenler için "Kart".</p>
+          <div class="paybar" style="margin-top:12px"><button class="btn" type="submit" data-exp="Nakit">Ekle · Nakit</button><button class="btn" type="submit" data-exp="Kart">Ekle · Kart</button><button class="btn" type="submit" data-exp="Havale">Ekle · Havale</button></div>
+          <p class="note" id="exMsg">Kasadan ödenenler "Nakit", kartla "Kart", banka hesabından "Havale". Kasa hesabından yalnızca Nakit düşer.</p>
         </form>
-        <h3 style="margin-top:18px;font-size:18px">Bu haftanın giderleri</h3><div id="exList"></div>
+        <h3 style="margin-top:18px;font-size:18px" id="exH">Bu haftanın giderleri</h3><div id="exList"></div>
       </div>
+      <div class="box"><h3>Gider özeti</h3><div id="exSum"></div></div>
     </div>
-    <h3 style="margin:0 0 12px">Ciro raporu</h3>
-    <div class="seg" id="period"></div>
-    <div class="kpis" id="salonKpi"></div>
-    <div class="box" style="margin-bottom:24px"><h3>Çalışan cirosu</h3><div class="bars" id="bars"></div></div>
+    </div>
+    <div data-sub="kapanan" hidden>
     <div class="box" id="clBox"><div class="dh"><h3>Kapanan adisyonlar</h3><input id="clDay" type="date" aria-label="Gün" style="width:auto;margin:0"></div>
       <p class="note" style="margin:4px 0 8px">Yanlış girilen adisyonu <b>Düzelt</b> ile değiştirin: fiyat, ödeme şekli, berber ya da silme.</p>
       <div id="tkEd"></div><div class="scroll"><table id="closedTbl"></table></div></div>
+    </div>
   </section>
   <section id="t-randevu" hidden><div id="tkBox" class="box" style="margin-bottom:24px" hidden><div class="dh"><h3>Adisyon aç</h3><button class="x" type="button" id="tkClose" aria-label="Kapat">✕</button></div>
       <form id="aTk">
@@ -69,6 +87,7 @@
           <button class="btn ghost" type="submit">Adisyonu aç (sonra kapat)</button>
           <button class="btn" type="button" data-oc="Nakit">Aç ve kapat · Nakit</button>
           <button class="btn" type="button" data-oc="Kart">Aç ve kapat · Kart</button>
+          <button class="btn" type="button" data-oc="Havale">Aç ve kapat · Havale</button>
           <button class="btn borc" type="button" data-oc="Borç">Aç ve borç yaz</button>
         </div>
         <p class="note" id="tMsg">Müşteri hemen ödüyorsa "Aç ve kapat" düğmelerini kullanın; ciroya o anda işlenir.</p>
@@ -84,7 +103,7 @@
             <div><label for="avN">Not (isteğe bağlı)</label><input id="avN" maxlength="200" placeholder="Örn. kira için" autocomplete="off"></div>
             <div><label for="avD">Tarih</label><input id="avD" type="date" required></div>
           </div>
-          <div class="paybar" style="margin-top:12px"><button class="btn" type="submit" data-av="Nakit">Ekle · Nakit</button><button class="btn" type="submit" data-av="Kart">Ekle · Kart</button></div>
+          <div class="paybar" style="margin-top:12px"><button class="btn" type="submit" data-av="Nakit">Ekle · Nakit</button><button class="btn" type="submit" data-av="Kart">Ekle · Kart</button><button class="btn" type="submit" data-av="Havale">Ekle · Havale</button></div>
           <p class="note" id="avMsg">Kasadan verilen avans kasadaki nakitten düşülür. Çalışan kendi avanslarını kendi panelinde görür.</p>
         </form>
       </div>

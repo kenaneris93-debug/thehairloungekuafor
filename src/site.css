@@ -144,6 +144,8 @@
 .rv header > div{flex:1;min-width:0}
 .rv header b{display:block;font-size:14px}
 .rv header small{opacity:.65;font-size:11px}
+.gi{display:inline-block;vertical-align:-2px;flex:none}
+.rv .gsrc{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;opacity:.75}
 .rv .av{width:28px;height:28px;font-size:13px;font-weight:600;background:var(--acs);color:var(--ink);border:0}
 .rv p{margin:0;line-height:1.4;font-size:14px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .rv .rep{border-left:2px solid var(--ac);padding:2px 0 2px 8px;font-size:12px;opacity:.8}

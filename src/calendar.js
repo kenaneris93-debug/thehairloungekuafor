@@ -73,12 +73,12 @@ export function calendar(host, opt) {
     a = Math.floor(a / 60) * 60; b = Math.ceil(b / 60) * 60;
     st.a = a;
     const H = (b - a) * PX, today = ds(new Date());
-    const hours = []; for (let m = a; m <= b; m += 60) hours.push(m);
+    const hours = []; for (let m = a; m <= b; m += 30) hours.push(m);
 
     $('cGrid').style.setProperty('--n', cols.length);
     $('cGrid').innerHTML =
       `<div class="ch"></div>` + cols.map(c => `<div class="ch ${ds(c.day) === today ? 'now' : ''}">${esc(c.label)}</div>`).join('') +
-      `<div class="ct" style="height:${H}px">${hours.map(m => `<span style="top:${(m - a) * PX}px">${fromM(m)}</span>`).join('')}</div>` +
+      `<div class="ct" style="height:${H}px">${hours.map(m => `<span${m % 60 ? ' class="hh"' : ''} style="top:${(m - a) * PX}px">${fromM(m)}</span>`).join('')}</div>` +
       cols.map(c => {
         const k = ds(c.day), h = settings.hours[wd(c.day)];
         const off = !h || !h.open;
@@ -174,7 +174,7 @@ export function calendar(host, opt) {
       <label for="coP">Tahsil edilen ücret (₺)${sv && sv.price_max ? ` · liste ${pr(sv)}` : ''}</label>
       <input id="coP" type="text" inputmode="numeric" value="${sv ? sv.price : ''}">
       <p class="note" style="margin:14px 0 6px">Ödeme nasıl yapıldı?</p>
-      <div class="paybar"><button class="btn" type="button" data-co="Nakit">Nakit</button><button class="btn" type="button" data-co="Kart">Kart</button><button class="btn borc" type="button" data-co="Borç">Borç yaz</button></div>
+      <div class="paybar"><button class="btn" type="button" data-co="Nakit">Nakit</button><button class="btn" type="button" data-co="Kart">Kart</button><button class="btn" type="button" data-co="Havale">Havale</button><button class="btn borc" type="button" data-co="Borç">Borç yaz</button></div>
       <div class="btns" style="margin-top:10px"><button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Vazgeç</button></div>
       <p class="err" id="aErr"></p>
     </div>`;

@@ -457,6 +457,57 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok((await as('authenticated', ADMIN, `select email from staff limit 1`)).rows.length === 1, 'Yönetim e-postaları görür');
 }
 
+// Havale, günlük döküm, haftalık ödeme
+{
+  const items = JSON.stringify([{ service_id: svc }]);
+  const mert = (await db.query(`select id from staff where name='Mert'`)).rows[0].id;
+  const emre = (await db.query(`select id from staff where name='Emre'`)).rows[0].id;
+  const price = (await db.query(`select price from services where id=$1`, [svc])).rows[0].price;
+  const today = (await db.query(`select salon_today()::text d`)).rows[0].d;
+  const b = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  const h = (await as('authenticated', MERT, `select open_ticket('Havaleci','0532 777 00 11',false,$1) id`, [items])).rows[0].id;
+  await as('authenticated', ADMIN, `select close_ticket($1,'Havale','[]')`, [h]);
+  await as('authenticated', ADMIN, `insert into expenses(amount, category, pay) values (300, 'Kira', 'Havale')`);
+  await as('authenticated', ADMIN, `insert into advances(staff_id, amount, pay) values ($1, 200, 'Havale')`, [mert]);
+  const a = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  ok(a.havale === b.havale + price && a.cash === b.cash && a.card === b.card, 'Havale adisyon ayrı toplanır, kasaya girmez');
+  ok(a.total === a.cash + a.card + a.havale, 'Ciro = nakit + kart + havale');
+  ok(a.exp_havale === b.exp_havale + 300 && a.exp_cash === b.exp_cash && a.cash_net === b.cash_net, 'Havale gider ve avans kasa nakitten düşmez');
+  ok(a.net === b.net + price - 300 - 200, 'Havale net hesabına girer');
+  const dt = (await as('authenticated', MERT, `select open_ticket('Havale Borçlu','0532 777 00 22',false,$1) id`, [items])).rows[0].id;
+  await as('authenticated', ADMIN, `select close_ticket($1,'Borç','[]')`, [dt]);
+  await as('authenticated', ADMIN, `select pay_debt('5327770022',$1,'Havale')`, [price]);
+  const c = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  ok(c.havale === a.havale + price && c.debt_in >= price, 'Borç havaleyle tahsil edilebilir');
+  const d = (await as('authenticated', ADMIN, `select * from daily_report($1,$1) where staff_id=$2`, [today, mert])).rows[0];
+  const pm = c.staff.find(x => x.id === mert);
+  ok(d && d.total === pm.total && d.havale >= 2 * price, 'Günlük döküm berber cirosu raporla aynı');
+  const dsum = (await as('authenticated', ADMIN, `select coalesce(sum(total),0)::int s from daily_report($1,$1)`, [today])).rows[0].s;
+  ok(dsum === c.total, 'Günlük döküm toplamı salon cirosuna eşit');
+  ok(!!(await fails_('authenticated', MERT, `select * from daily_report($1,$1)`, [today])), 'Personel günlük dökümü göremez');
+  // Haftalık ödeme
+  const mon = (await db.query(`select date_trunc('week', salon_today())::date::text m`)).rows[0].m;
+  ok(!!(await fails_('authenticated', MERT, `select * from week_pay($1)`, [mon])), 'Personel haftalık hesabı göremez');
+  ok(!!(await fails_('authenticated', MERT, `select * from staff_pay_settings`)) || (await as('authenticated', MERT, `select * from staff_pay_settings`)).rows.length === 0, 'Personel ücret ayarlarını göremez');
+  await as('authenticated', ADMIN, `insert into staff_pay_settings(staff_id, weekly_wage, share_pct) values ($1, 5000, 10)`, [mert]);
+  const w = (await as('authenticated', ADMIN, `select * from week_pay($1) where staff_id=$2`, [mon, mert])).rows[0];
+  ok(w.earned === 5000 + Math.round(w.ciro * 0.1) && w.payable === w.earned - w.adv, 'Hakediş = sabit + ciro payı, ödenecek = hakediş − avans');
+  const we = (await as('authenticated', ADMIN, `select * from week_pay($1) where staff_id=$2`, [mon, emre])).rows[0];
+  ok(we && we.earned === null && we.payable === null, 'Ayarı olmayan çalışanda tutar elle girilir');
+  const e0 = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  const pid = (await as('authenticated', ADMIN, `select pay_staff($1,$2,$3,'Nakit','') id`, [mert, mon, w.payable])).rows[0].id;
+  const e1 = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  ok(e1.exp_total === e0.exp_total + w.payable && e1.exp_by_cat.some(x => x.category === 'Maaş ve prim'), 'Ödeme "Maaş ve prim" gideri olarak yazılır');
+  ok(!!(await fails_('authenticated', ADMIN, `select pay_staff($1,$2,100,'Nakit','')`, [mert, mon])), 'Aynı hafta iki kez ödenemez');
+  ok(!!(await fails_('authenticated', MERT, `select pay_staff($1,$2,100,'Nakit','')`, [emre, mon])), 'Personel ödeme yapamaz');
+  ok((await as('authenticated', MERT, `select count(*)::int c from staff_payments`)).rows[0].c === 1, 'Çalışan kendi ödemesini görür');
+  ok((await as('authenticated', EMRE, `select count(*)::int c from staff_payments`)).rows[0].c === 0, 'Çalışan başkasının ödemesini görmez');
+  ok((await as('authenticated', ADMIN, `select paid_amount from week_pay($1) where staff_id=$2`, [mon, mert])).rows[0].paid_amount === w.payable, 'Haftalık hesapta ödendi görünür');
+  await as('authenticated', ADMIN, `select unpay_staff($1)`, [pid]);
+  const e2 = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  ok(e2.exp_total === e0.exp_total && (await db.query(`select count(*)::int c from staff_payments`)).rows[0].c === 0, 'Ödeme geri alınınca gider de silinir');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

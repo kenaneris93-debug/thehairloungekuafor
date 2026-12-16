@@ -1405,3 +1405,291 @@ begin
 end $$;
 revoke execute on function public.my_collections(timestamptz) from public, anon;
 grant execute on function public.my_collections(timestamptz) to authenticated;
+
+-- =====================================================================
+-- HAVALE / EFT: hesaba gelen ödeme. Kasaya (nakit) girmez; raporlarda ayrı toplanır.
+alter table public.tickets drop constraint if exists tickets_pay_check;
+alter table public.tickets add constraint tickets_pay_check check (pay in ('Kart','Nakit','Havale','Borç'));
+alter table public.expenses drop constraint if exists expenses_pay_check;
+alter table public.expenses add constraint expenses_pay_check check (pay in ('Nakit','Kart','Havale'));
+alter table public.debt_payments drop constraint if exists debt_payments_pay_check;
+alter table public.debt_payments add constraint debt_payments_pay_check check (pay in ('Nakit','Kart','Havale'));
+alter table public.advances drop constraint if exists advances_pay_check;
+alter table public.advances add constraint advances_pay_check check (pay in ('Nakit','Kart','Havale'));
+
+create or replace function public.close_ticket(p_id uuid, p_pay text, p_prices jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare x jsonb;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_pay not in ('Kart','Nakit','Havale','Borç') then raise exception 'Ödeme şekli geçersiz'; end if;
+  perform 1 from tickets where id = p_id and status = 'open' for update;
+  if not found then raise exception 'Açık adisyon bulunamadı'; end if;
+  for x in select * from jsonb_array_elements(coalesce(p_prices, '[]'::jsonb)) loop
+    update ticket_items set price = greatest(0, (x->>'price')::int)
+      where id = (x->>'id')::uuid and ticket_id = p_id;
+  end loop;
+  update tickets set status = 'closed', pay = p_pay, closed_at = now(), closed_by = auth.uid() where id = p_id;
+end $$;
+
+create or replace function public.checkout_appointment(p_id uuid, p_pay text, p_price int) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare a appointments; lp int; tid uuid;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_pay not in ('Kart','Nakit','Havale','Borç') then raise exception 'Ödeme şekli geçersiz'; end if;
+  if p_price is null or p_price < 0 then raise exception 'Fiyat geçersiz'; end if;
+  select * into a from appointments where id = p_id for update;
+  if not found or a.status <> 'approved' then raise exception 'Onaylı randevu bulunamadı'; end if;
+  if a.staff_id is null then raise exception 'Randevunun berberi yok'; end if;
+  if exists (select 1 from tickets where appointment_id = p_id) then raise exception 'Bu randevunun adisyonu zaten var'; end if;
+  select price into lp from services where id = a.service_id;
+  insert into tickets(staff_id, appointment_id, customer_name, phone, consent, status, pay, closed_at, closed_by)
+    values (a.staff_id, a.id, a.customer_name, a.phone, a.consent, 'closed', p_pay, now(), auth.uid())
+    returning id into tid;
+  insert into ticket_items(ticket_id, service_name, list_price, price) values (tid, a.service_name, coalesce(lp, p_price), p_price);
+  return tid;
+end $$;
+
+create or replace function public.edit_ticket(p_id uuid, p_pay text, p_staff uuid, p_prices jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare t tickets; x jsonb;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  select * into t from tickets where id = p_id for update;
+  if not found or t.status <> 'closed' then raise exception 'Kapalı adisyon bulunamadı'; end if;
+  if day_closed((t.closed_at at time zone 'Europe/Istanbul')::date) then
+    raise exception 'Bu adisyonun günü kapatıldı; düzeltmek için önce o günü yeniden açın'; end if;
+  if p_pay not in ('Kart','Nakit','Havale','Borç') then raise exception 'Ödeme şekli geçersiz'; end if;
+  if p_staff is not null and not exists (select 1 from staff where id = p_staff) then raise exception 'Berber bulunamadı'; end if;
+  for x in select * from jsonb_array_elements(coalesce(p_prices, '[]'::jsonb)) loop
+    if (x->>'price') is null or (x->>'price')::int < 0 then raise exception 'Fiyat geçersiz'; end if;
+    update ticket_items set price = (x->>'price')::int where id = (x->>'id')::uuid and ticket_id = p_id;
+  end loop;
+  update tickets set pay = p_pay, staff_id = coalesce(p_staff, staff_id), edited_at = now(), edited_by = auth.uid() where id = p_id;
+end $$;
+
+create or replace function public.pay_debt(p_key text, p_amount int, p_pay text) returns int
+language plpgsql security definer set search_path = public as $$
+declare bal int;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_pay not in ('Nakit','Kart','Havale') then raise exception 'Ödeme şekli geçersiz'; end if;
+  select debt into bal from private.debt_balances() where key = p_key;
+  if bal is null then raise exception 'Bu müşterinin borcu yok'; end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'Tutar girin'; end if;
+  if p_amount > bal then raise exception 'Tutar borçtan fazla (borç %)', bal; end if;
+  insert into debt_payments(key, amount, pay) values (p_key, p_amount, p_pay);
+  return bal - p_amount;
+end $$;
+
+-- Ciro olayları (tahsilat esaslı): borç dışı kapalı adisyonlar kapanış gününe, borç tahsilatları tahsil gününe yazılır.
+-- kind: 'adisyon' | 'tahsilat' | 'borc' (borç yazılan; ciroya girmez, bilgi için)
+create or replace function private.revenue_events(p_from date, p_to date)
+returns table(day date, staff_id uuid, ticket_id uuid, amount int, list_amount int, pay text, kind text)
+language sql stable security definer set search_path = public as $$
+  select (t.closed_at at time zone 'Europe/Istanbul')::date, t.staff_id, t.id,
+         coalesce(sum(i.price), 0)::int, coalesce(sum(i.list_price), 0)::int, t.pay,
+         case when t.pay = 'Borç' then 'borc' else 'adisyon' end
+    from tickets t join ticket_items i on i.ticket_id = t.id
+   where t.status = 'closed' and (t.closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to
+   group by t.id
+  union all
+  select (a.paid_at at time zone 'Europe/Istanbul')::date, a.staff_id, a.ticket_id, a.amount, a.amount, a.pay, 'tahsilat'
+    from private.debt_alloc() a
+   where (a.paid_at at time zone 'Europe/Istanbul')::date between p_from and p_to
+$$;
+revoke all on function private.revenue_events(date, date) from public, anon, authenticated;
+
+-- Ciro sekmesi berber raporu (havale ayrı)
+drop function if exists public.revenue_report(timestamptz, timestamptz);
+create or replace function public.revenue_report(p_from timestamptz, p_to timestamptz default now() + interval '1 day')
+returns table(staff_id uuid, tickets int, total int, card int, havale int, list_total int, debt int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    with e as (
+      select t.staff_id s, t.id tk, i.price p, t.pay py, case when t.pay = 'Borç' then 0 else i.list_price end l, t.pay = 'Borç' b
+        from tickets t join ticket_items i on i.ticket_id = t.id
+       where t.status = 'closed' and t.closed_at >= p_from and t.closed_at < p_to
+      union all
+      select a.staff_id, null, a.amount, a.pay, a.amount, false
+        from private.debt_alloc() a where a.paid_at >= p_from and a.paid_at < p_to
+    )
+    select e.s, count(distinct e.tk)::int,
+      coalesce(sum(e.p) filter (where not e.b), 0)::int,
+      coalesce(sum(e.p) filter (where e.py = 'Kart'), 0)::int,
+      coalesce(sum(e.p) filter (where e.py = 'Havale'), 0)::int,
+      coalesce(sum(e.l), 0)::int, coalesce(sum(e.p) filter (where e.b), 0)::int
+    from e group by e.s;
+end $$;
+revoke execute on function public.revenue_report(timestamptz, timestamptz) from public, anon;
+grant execute on function public.revenue_report(timestamptz, timestamptz) to authenticated;
+
+-- Dönem raporu: nakit / kart / havale ayrı; kasa yalnızca nakit
+create or replace function public.period_report(p_from date, p_to date) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare r jsonb; ev jsonb; st jsonb; ex jsonb; cats jsonb; av jsonb; open_n int; debt_open int; n_tk int;
+  cash int; card int; hav int; total int; debt_in int; exp_cash int; adv_cash int;
+begin
+  if not (is_admin() or coalesce(auth.role(), '') = 'service_role') then raise exception 'Yetki yok'; end if;
+  select jsonb_build_object(
+      'cash', coalesce(sum(amount) filter (where kind <> 'borc' and pay = 'Nakit'), 0),
+      'card', coalesce(sum(amount) filter (where kind <> 'borc' and pay = 'Kart'), 0),
+      'havale', coalesce(sum(amount) filter (where kind <> 'borc' and pay = 'Havale'), 0),
+      'debt', coalesce(sum(amount) filter (where kind = 'borc'), 0),
+      'debt_in', coalesce(sum(amount) filter (where kind = 'tahsilat'), 0),
+      'list_total', coalesce(sum(list_amount) filter (where kind <> 'borc'), 0))
+    into ev from private.revenue_events(p_from, p_to);
+  debt_in := (ev->>'debt_in')::int;
+  select count(*) into n_tk from tickets where status = 'closed' and (closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to;
+  select coalesce(jsonb_agg(x order by x.total desc, x.name), '[]') into st from (
+    select s.id, s.name,
+           coalesce(e.total, 0)::int total, coalesce(e.n, 0)::int tickets, coalesce(e.card, 0)::int card, coalesce(e.hav, 0)::int havale,
+           (select coalesce(sum(a.amount), 0)::int from advances a where a.staff_id = s.id and a.day between p_from and p_to) adv
+    from staff s
+    left join (select v.staff_id, count(distinct v.ticket_id) filter (where v.kind <> 'tahsilat') n,
+                      sum(v.amount) filter (where v.kind <> 'borc') total,
+                      sum(v.amount) filter (where v.kind <> 'borc' and v.pay = 'Kart') card,
+                      sum(v.amount) filter (where v.kind <> 'borc' and v.pay = 'Havale') hav
+                 from private.revenue_events(p_from, p_to) v group by v.staff_id) e on e.staff_id = s.id
+    where s.active or e.n > 0 or e.total > 0) x;
+  select jsonb_build_object('total', coalesce(sum(amount), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0),
+                            'havale', coalesce(sum(amount) filter (where pay = 'Havale'), 0), 'cash', coalesce(sum(amount) filter (where pay = 'Nakit'), 0))
+    into ex from expenses where day between p_from and p_to;
+  select jsonb_build_object('total', coalesce(sum(amount), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0),
+                            'havale', coalesce(sum(amount) filter (where pay = 'Havale'), 0), 'cash', coalesce(sum(amount) filter (where pay = 'Nakit'), 0))
+    into av from advances where day between p_from and p_to;
+  select coalesce(jsonb_agg(jsonb_build_object('category', category, 'total', tot) order by tot desc), '[]') into cats
+    from (select category, sum(amount)::int tot from expenses where day between p_from and p_to group by category) c;
+  select count(*) into open_n from tickets where status = 'open';
+  select coalesce(sum(debt), 0)::int into debt_open from private.debt_balances();
+  cash := (ev->>'cash')::int; card := (ev->>'card')::int; hav := (ev->>'havale')::int;
+  total := cash + card + hav;
+  exp_cash := (ex->>'cash')::int; adv_cash := (av->>'cash')::int;
+  r := jsonb_build_object('from', p_from, 'to', p_to,
+    'total', total, 'card', card, 'cash', cash, 'havale', hav,
+    'debt', (ev->>'debt')::int, 'debt_in', debt_in, 'debt_open', debt_open,
+    'list_total', (ev->>'list_total')::int, 'tickets', n_tk, 'staff', st,
+    'exp_total', (ex->>'total')::int, 'exp_card', (ex->>'card')::int, 'exp_havale', (ex->>'havale')::int, 'exp_cash', exp_cash,
+    'exp_by_cat', cats,
+    'adv_total', (av->>'total')::int, 'adv_card', (av->>'card')::int, 'adv_havale', (av->>'havale')::int, 'adv_cash', adv_cash,
+    'net', total - (ex->>'total')::int - (av->>'total')::int,
+    'cash_net', cash - exp_cash - adv_cash,
+    'open_tickets', open_n);
+  return r;
+end $$;
+
+-- Günlük döküm: her gün × her berber (tahsilat esaslı)
+create or replace function public.daily_report(p_from date, p_to date)
+returns table(day date, staff_id uuid, total int, cash int, card int, havale int, tickets int, debt int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_to - p_from > 400 then raise exception 'Aralık çok uzun'; end if;
+  return query
+    select v.day, v.staff_id,
+      coalesce(sum(v.amount) filter (where v.kind <> 'borc'), 0)::int,
+      coalesce(sum(v.amount) filter (where v.kind <> 'borc' and v.pay = 'Nakit'), 0)::int,
+      coalesce(sum(v.amount) filter (where v.kind <> 'borc' and v.pay = 'Kart'), 0)::int,
+      coalesce(sum(v.amount) filter (where v.kind <> 'borc' and v.pay = 'Havale'), 0)::int,
+      count(distinct v.ticket_id) filter (where v.kind <> 'tahsilat')::int,
+      coalesce(sum(v.amount) filter (where v.kind = 'borc'), 0)::int
+    from private.revenue_events(p_from, p_to) v
+    group by v.day, v.staff_id;
+end $$;
+revoke execute on function public.daily_report(date, date) from public, anon;
+grant execute on function public.daily_report(date, date) to authenticated;
+
+-- HAFTALIK ÇALIŞAN ÖDEMESİ
+-- Ücret ayarı (yalnızca yönetim görür): sabit haftalık ücret ve/veya ciro payı (%). İkisi de boşsa tutar elle girilir.
+create table if not exists public.staff_pay_settings (
+  staff_id uuid primary key references public.staff(id),
+  weekly_wage int check (weekly_wage is null or weekly_wage >= 0),
+  share_pct numeric(5,2) check (share_pct is null or (share_pct >= 0 and share_pct <= 100)),
+  updated_at timestamptz not null default now()
+);
+alter table public.staff_pay_settings enable row level security;
+drop policy if exists sps_admin on public.staff_pay_settings;
+create policy sps_admin on public.staff_pay_settings for all to authenticated using (is_admin()) with check (is_admin());
+revoke all on public.staff_pay_settings from anon;
+grant select, insert, update, delete on public.staff_pay_settings to authenticated;
+
+-- Yapılan haftalık ödemeler: her ödeme "Maaş ve prim" gideri olarak da yazılır (expense_id)
+create table if not exists public.staff_payments (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid not null references public.staff(id),
+  week date not null check (extract(isodow from week) = 1),
+  amount int not null check (amount > 0),
+  pay text not null default 'Nakit' check (pay in ('Nakit','Kart','Havale')),
+  note text not null default '' check (length(note) <= 200),
+  expense_id uuid references public.expenses(id) on delete set null,
+  created_at timestamptz not null default now(),
+  created_by uuid default auth.uid(),
+  unique (staff_id, week)
+);
+alter table public.staff_payments enable row level security;
+drop policy if exists spay_read on public.staff_payments;
+create policy spay_read on public.staff_payments for select to authenticated using (is_admin() or staff_id = my_staff_id());
+revoke all on public.staff_payments from anon;
+grant select on public.staff_payments to authenticated;
+
+-- Haftanın hesabı: ciro, avans, hakediş (ayara göre), ödenecek, yapılan ödeme
+create or replace function public.week_pay(p_monday date)
+returns table(staff_id uuid, name text, ciro int, adv int, weekly_wage int, share_pct numeric, earned int, payable int,
+              paid_id uuid, paid_amount int, paid_pay text, paid_at timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+declare m date := date_trunc('week', p_monday)::date;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    with c as (select v.staff_id s, sum(v.amount) filter (where v.kind <> 'borc') tot from private.revenue_events(m, m + 6) v group by v.staff_id),
+         a as (select x.staff_id s, sum(x.amount) tot from advances x where x.day between m and m + 6 group by x.staff_id)
+    select st.id, st.name, coalesce(c.tot, 0)::int, coalesce(a.tot, 0)::int, ps.weekly_wage, ps.share_pct,
+      case when ps.weekly_wage is null and ps.share_pct is null then null
+           else (coalesce(ps.weekly_wage, 0) + round(coalesce(c.tot, 0) * coalesce(ps.share_pct, 0) / 100))::int end,
+      case when ps.weekly_wage is null and ps.share_pct is null then null
+           else (coalesce(ps.weekly_wage, 0) + round(coalesce(c.tot, 0) * coalesce(ps.share_pct, 0) / 100) - coalesce(a.tot, 0))::int end,
+      p.id, p.amount, p.pay, p.created_at
+    from staff st
+    left join c on c.s = st.id left join a on a.s = st.id
+    left join staff_pay_settings ps on ps.staff_id = st.id
+    left join staff_payments p on p.staff_id = st.id and p.week = m
+    where st.active or c.tot > 0 or a.tot > 0 or p.id is not null
+    order by st.sort, st.name;
+end $$;
+
+-- Ödemeyi yap: gider olarak yazılır (bugünün tarihiyle), hafta "ödendi" olur. Aynı hafta iki kez ödenemez.
+create or replace function public.pay_staff(p_staff uuid, p_monday date, p_amount int, p_pay text, p_note text default '')
+returns uuid language plpgsql security definer set search_path = public as $$
+declare m date := date_trunc('week', p_monday)::date; nm text; ex uuid; pid uuid;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_pay not in ('Nakit','Kart','Havale') then raise exception 'Ödeme şekli geçersiz'; end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'Tutar girin'; end if;
+  select s.name into nm from staff s where s.id = p_staff;
+  if nm is null then raise exception 'Çalışan bulunamadı'; end if;
+  if exists (select 1 from staff_payments where staff_id = p_staff and week = m) then raise exception 'Bu hafta için ödeme zaten yapılmış'; end if;
+  insert into expenses(amount, category, note, pay, day)
+    values (p_amount, 'Maaş ve prim', left(nm || ' · ' || to_char(m, 'DD.MM') || '–' || to_char(m + 6, 'DD.MM') || ' haftası' ||
+            case when coalesce(trim(p_note), '') <> '' then ' · ' || trim(p_note) else '' end, 200), p_pay, salon_today())
+    returning id into ex;
+  insert into staff_payments(staff_id, week, amount, pay, note, expense_id) values (p_staff, m, p_amount, p_pay, left(coalesce(trim(p_note), ''), 200), ex)
+    returning id into pid;
+  return pid;
+end $$;
+
+-- Ödemeyi geri al: gider kaydı da silinir (gider günü kapalıysa reddedilir)
+create or replace function public.unpay_staff(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare ex uuid;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  select expense_id into ex from staff_payments where id = p_id;
+  if not found then raise exception 'Ödeme bulunamadı'; end if;
+  delete from staff_payments where id = p_id;
+  if ex is not null then delete from expenses where id = ex; end if;
+end $$;
+revoke execute on function public.week_pay(date), public.pay_staff(uuid, date, int, text, text), public.unpay_staff(uuid) from public, anon;
+grant execute on function public.week_pay(date), public.pay_staff(uuid, date, int, text, text), public.unpay_staff(uuid) to authenticated;

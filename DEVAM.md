@@ -102,3 +102,11 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Bekleyen: Gökhan/Şadet geçici şifre değişimi (doğrulanamıyor); proje bitince Supabase erişim anahtarı silinecek.
 - **Online randevu özeti** (site): "Devam · özeti gör" → ad, telefon, hizmet, berber, gün, saat; her satırda Düzelt; "Onayla ve talebi gönder". Gönderimden sonra müşteri değiştiremez (kimlik doğrulama yok), değişiklik WhatsApp'tan.
 - **Şifre değiştir**: canlı 8 karakter sayacı ve eşleşme kontrolü; Supabase password_min_length = 8.
+
+## 16 Aralık eklemeleri
+- **Havale / EFT** ödeme şekli: adisyon kapatma (açık adisyon, "Aç ve kapat", takvimden kapatma, düzeltme), borç tahsilatı, gider, avans (yönetim + çalışan). Havale kasaya (nakit) girmez; raporlarda ayrı gösterilir. Veritabanı: `private.revenue_events`, yeni `period_report` / `revenue_report` (havale sütunu).
+- **Ciro sekmesi alt bölümler**: Bugün · Günlük döküm · Haftalık · Giderler · Kapanan adisyonlar.
+- **Günlük döküm** (`daily_report`): satır = gün, sütun = Salon + çalışanlar; Bu hafta / Geçen hafta / Bu ay / Geçen ay.
+- **Haftalık çalışan ödemesi**: `week_pay`, `pay_staff`, `unpay_staff`, `staff_pay_settings` (haftalık sabit ücret ve/veya ciro %). "Ödendi" → giderlere "Maaş ve prim" (bugünün tarihiyle). Çalışan panelinde "Haftalık ödemelerim".
+- Takvimde yarım saat etiketleri (13:30 vb.). Sitede her yorumda Google "G" simgesi + "Google yorumu".
+- Push fonksiyonu v8: haftalık bildirimde havale.

@@ -5,13 +5,13 @@ import './panel.css';
 const root = $('root');
 let debtSet = new Set(), cp = 'gun';
 const bt = ph => debtSet.has(phoneKey(ph)) ? debtTag(null, tl) : '';
-let advs = [], cols = [];
+let advs = [], cols = [], pays = [];
 let me = null, services = [], tickets = [], appts = [], picked = [], fromAppt = null, settings = null, staffAll = [], cal = null;
 
 async function load(sh = {}) {
   const monthStart = since('ay').toISOString();
   const n = new Date(), pm = ds(new Date(n.getFullYear(), n.getMonth() - 1, 1));
-  const [sv, tk, ap, se, sa, av, dk, co] = await Promise.all([
+  const [sv, tk, ap, se, sa, av, dk, co, sp] = await Promise.all([
     must(sb.from('services').select('id,name,price,price_max,duration').eq('active', true).order('sort')),
     must(sb.from('tickets').select('id,appointment_id,customer_name,status,pay,opened_at,closed_at,phone,ticket_items(service_name,price)')
       .eq('staff_id', me.id).or(`status.eq.open,closed_at.gte."${monthStart}"`).order('opened_at', { ascending: false })),
@@ -24,8 +24,10 @@ async function load(sh = {}) {
     (sh.debt || must(sb.rpc('debt_keys'))).catch(() => []),
     // Borcu tahsil edilen adisyonlarım: tahsil edildiği gün ciroma girer
     must(sb.rpc('my_collections', { p_from: monthStart })).catch(() => []),
+    // Yönetimin yaptığı haftalık ödemeler (son 12 kayıt; RLS: yalnızca kendi kayıtlarım)
+    must(sb.from('staff_payments').select('id,week,amount,pay,note,created_at').eq('staff_id', me.id).order('week', { ascending: false }).limit(12)).catch(() => []),
   ]);
-  advs = av; cols = co; debtSet = new Set(dk.map(r => r.key));
+  pays = sp; advs = av; cols = co; debtSet = new Set(dk.map(r => r.key));
   const used = new Set(tk.map(t => t.appointment_id).filter(Boolean));
   services = sv; tickets = tk; appts = ap.filter(a => !used.has(a.id)); settings = se; staffAll = sa;
 }
@@ -65,6 +67,9 @@ function render() {
   $('myAdv').innerHTML = `<div class="kpis" style="margin:6px 0 10px"><div class="kpi hi"><span>${mName(thisM)} avansım</span><b>${tl(tot(cur))}</b><span>${cur.length} kayıt</span></div>${prev.length ? `<div class="kpi"><span>${mName(prev[0].day.slice(0, 7))}</span><b>${tl(tot(prev))}</b><span>${prev.length} kayıt</span></div>` : ''}</div>` +
     (cur.length ? '<div class="scroll"><table><tr><th>Tarih</th><th>Not</th><th class="n">Tutar</th></tr>' + cur.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td>${esc(a.note || '')}</td><td class="n">${tl(a.amount)}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Bu ay avans almadın.</p>') +
     '<p class="note" style="margin-top:8px">Yanlış yazılan bir avans varsa yönetime söyle; silme yalnızca yönetimde.</p>';
+  const wkL = w => { const a = new Date(w + 'T12:00'), b = new Date(a); b.setDate(b.getDate() + 6); const f = d => d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }); return `${f(a)} – ${f(b)}`; };
+  $('myPay').innerHTML = pays.length ? '<div class="scroll"><table><tr><th>Hafta</th><th>Ödenme</th><th class="n">Tutar</th></tr>' + pays.map(p => `<tr><td style="white-space:nowrap">${esc(wkL(p.week))}${p.note ? `<br><span class="note">${esc(p.note)}</span>` : ''}</td><td style="white-space:nowrap">${esc(fmtT(p.created_at))}</td><td class="n"><b>${tl(p.amount)}</b><br><span class="note">${esc(p.pay)}</span></td></tr>`).join('') + '</table></div>'
+    : '<p class="empty">Henüz yönetim tarafından kaydedilmiş haftalık ödeme yok.</p>';
   const op = tickets.filter(t => t.status === 'open');
   $('myOpen').innerHTML = op.length ? op.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">Açık · ${fmtT(t.opened_at)}</span></header><ul>${t.ticket_items.map(i => `<li>${esc(i.service_name)} – ${tl(i.price)}</li>`).join('')}</ul><div class="tot" style="margin:0"><span>Toplam</span><span class="price">${tl(sum(t))}</span></div><p class="note" style="margin:6px 0 0">Kapatılması için yönetimde bekliyor.</p></div>`).join('') : '<p class="empty">Açık adisyonun yok.</p>';
 }
@@ -74,7 +79,7 @@ function bind() {
     e.preventDefault();
     const pay = e.submitter?.dataset.adv || 'Nakit', amount = num($('advA').value), msg = t => { $('advMsg').textContent = t; };
     if (!amount) return msg('Tutarı yaz.');
-    if (!window.confirm(`${tl(amount)} avans (${pay === 'Nakit' ? 'kasadan nakit' : 'kart / havale'}) kendi adına yazılsın mı?\n\nKaydettikten sonra yalnızca yönetim silebilir.`)) return;
+    if (!window.confirm(`${tl(amount)} avans (${pay === 'Nakit' ? 'kasadan nakit' : pay === 'Kart' ? 'kart' : 'havale'}) kendi adına yazılsın mı?\n\nKaydettikten sonra yalnızca yönetim silebilir.`)) return;
     const b = e.submitter; if (b) b.disabled = true;
     try {
       await must(sb.from('advances').insert({ staff_id: me.id, amount, pay, note: $('advN').value.trim() }));

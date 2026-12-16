@@ -99,3 +99,25 @@
 .dbt .dpay{display:flex;gap:6px;align-items:center}
 .dbt .dpay input{width:110px;margin:0}
 .btn.borc{background:#c8202f;color:#fff;border-color:#c8202f}
+/* Ciro alt bölümleri */
+.seg.sub{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.seg.sub::-webkit-scrollbar{display:none}
+.seg.sub .chip{flex:none}
+/* Günlük döküm */
+table.dk{font-size:14px;width:100%}
+table.dk td,table.dk th{padding:8px 5px}
+table.dk small{font-size:12px}
+table.dk td,table.dk th{vertical-align:top}
+table.dk tr.dk-off td{opacity:.45}
+table.dk td.dk-s{background:var(--pg)}
+table.dk tr.dk-t th{border-top:2px solid var(--ink)}
+/* Haftalık ödeme kartı */
+.tk.pay .prow{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
+.tk.pay .prow small{color:var(--mut)}
+.tk.pay .prow.hi{border-bottom:0;font-size:18px}
+.tk.pay .prow.hi b{font:500 22px Jost,system-ui,sans-serif}
+.tk.pay label{margin-top:10px}
+.pset{margin-top:12px}
+.pset summary{cursor:pointer;color:var(--mut);font-size:14px}
+.tk.pay .prow b{white-space:nowrap}
+table.dk td.dk-s small{white-space:nowrap}
