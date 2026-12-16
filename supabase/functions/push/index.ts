@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
     const bugun = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" });
     const { data: r, error } = await sb.rpc("period_report", { p_from: bugun, p_to: bugun });
     if (error || !r) return new Response("rapor alınamadı: " + (error?.message ?? ""), { status: 500 });
-    const body = `Bugün henüz kapatılmadı. Ciro ${tl(r.total)} (nakit ${tl(r.cash)}, kart ${tl(r.card)}${r.havale ? `, havale ${tl(r.havale)}` : ""}) · ${r.tickets} adisyon · Kasada olması gereken nakit ${tl(r.cash_net)}` +
+    const body = `Bugün henüz kapatılmadı. Ciro ${tl(r.total)} (nakit ${tl(r.cash)}, kart ${tl(r.card)}${r.havale ? `, havale ${tl(r.havale)}` : ""}) · ${r.tickets} adisyon · Kasada olması gereken nakit ${tl(r.cash_net + (r.adv_cash ?? 0))}` +
       (r.open_tickets ? ` · ${r.open_tickets} açık adisyon var` : "");
     for (const u of adminIds) targets.set(u, { title: "Günü kapatmayı unutmayın", body, url: "/yonetim/" });
   } else if (type === "avans") {

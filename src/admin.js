@@ -28,14 +28,6 @@ const stName = id => (D.staff.find(s => s.id === id) || { name: '?' }).name;
 const msgFor = t => (D.settings.msg_tpl || '').replace('{ad}', hitap(t.customer_name)).replace('{link}', D.settings.review_link || '');
 const okMsg = a => `Merhaba ${hitap(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} için ${a.service_name} randevunuz onaylandı (berber: ${stName(a.staff_id)}). The Hair Lounge, ${D.settings.addr}`;
 const cxMsg = a => `Merhaba ${hitap(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} randevunuz iptal edilmiştir. Yeni bir saat için bize yazabilirsiniz. The Hair Lounge`;
-// Bir sonraki açık gün (yarın; yarın kapalıysa ilk açık gün) ve o günün randevu hatırlatma mesajı
-function nextOpenDay() {
-  const h = D.settings.hours || [], cd = D.settings.closed_days || [];
-  for (let i = 1; i <= 14; i++) { const d = addD(D.today, i), x = h[(pd(d).getDay() + 6) % 7]; if (x && x.open && !cd.includes(d)) return d; }
-  return addD(D.today, 1);
-}
-const remMsg = a => `Merhaba ${hitap(a.customer_name)}, ${a.day === addD(D.today, 1) ? 'yarın' : fmtD(a.day)} saat ${hm(a.at)} için ${a.service_name} randevunuz var (berber: ${stName(a.staff_id)}). Gelemeyecekseniz lütfen bize haber verin. The Hair Lounge, ${D.settings.addr}`;
-const remKey = a => `${a.day} ${a.at}`;
 const noMsg = a => `Merhaba ${hitap(a.customer_name)}, maalesef ${fmtD(a.day)} saat ${hm(a.at)} için randevu talebinizi karşılayamıyoruz. Başka bir saat için bize yazabilirsiniz. The Hair Lounge`;
 const closedFlash = (t, pay) => {
   const title = pay === 'Borç' ? `${t.customer_name} adisyonu borç olarak yazıldı (${tl(sum(t))}).` : `${t.customer_name} adisyonu kapandı (${tl(sum(t))}, ${pay}).`;
@@ -254,7 +246,6 @@ function render() {
   renderAdv();
   $('msgs').innerHTML = D.msgs.length ? `<div class="box" style="margin-bottom:24px;border-color:#1c9e4f"><h3>Gönderilecek WhatsApp mesajları <span class="badge">${D.msgs.length}</span></h3><p class="note" style="margin:0 0 10px">Personelin yazdığı, değiştirdiği veya iptal ettiği randevular. Salon telefonundan gönderin.</p>` +
     D.msgs.map(({ a, kind }) => `<div class="tk"><header><b>${esc(a.customer_name)}</b><span class="tag">${kind === 'iptal' ? 'İptal bilgisi' : 'Randevu bilgisi'}</span></header><p style="margin:6px 0" class="note">${esc(fmtD(a.day))} ${esc(hm(a.at))} · ${esc(a.service_name)} · ${esc(stName(a.staff_id))} · ${esc(a.phone)}</p><div class="row"><a class="btn wa sm" data-wa1="${a.id}" data-wkind="${kind}" href="${esc(wa(a.phone, kind === 'iptal' ? cxMsg(a) : okMsg(a)))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a><button class="btn ghost sm" style="color:var(--ink)" data-waskip="${a.id}" data-wkind="${kind}">Gönderme</button></div></div>`).join('') + '</div>' : '';
-  renderRem();
   $('upc').innerHTML = D.approved.length ? '<div class="scroll"><table><tr><th>Gün</th><th>Saat</th><th>Müşteri</th><th>Hizmet</th><th>Berber</th><th></th></tr>' + D.approved.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td class="n">${esc(hm(a.at))}</td><td>${esc(a.customer_name)}<br><span class="note">${esc(a.phone)}</span></td><td>${esc(a.service_name)}</td><td>${esc(stName(a.staff_id))}</td><td style="white-space:nowrap">${D.paid.has(a.id) ? (D.tkSt.get(a.id) === 'closed' ? '<span class="tag">Tamamlandı ✓</span>' : '<span class="tag">Adisyon açık</span>') : `<button class="btn sm" data-coa="${a.id}" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button> <button class="x" data-cancel="${a.id}" aria-label="Randevuyu iptal et">✕</button>`}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Onaylı randevu yok.</p>';
 
   renderBackup();
@@ -290,11 +281,14 @@ function openEdit(t) {
     <p class="err" id="edErr"></p></div>`;
   $('tkEd').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
+// Günlük kasa: avans düşülmez (avans yalnızca haftalık kalandan düşer)
+const dayCash = r => r.cash_net + (r.adv_cash || 0);
 function renderKasa() {
   const r = D.dayRep, c = D.closing;
   $('dayBox').innerHTML = `<div class="dh"><div><h3>Bugün · ${esc(kisaT(D.today))}</h3><p class="note" style="margin:2px 0 0">${c ? `Gün kapatıldı (${esc(fmtT(c.closed_at))}). Bu güne adisyon ve gider eklenemez.` : 'Gün sonunda kasayı sayıp günü kapatın.'}</p></div>
     ${c ? `<button class="btn ghost sm" style="color:var(--ink)" data-reopen>Günü yeniden aç</button>` : `<button class="btn" data-closeday>Günü kapat</button>`}</div>
-    <div class="kpis" style="margin:14px 0 0"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon</span></div><div class="kpi"><span>Nakit</span><b>${tl(r.cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(r.card)}</b></div>${r.havale ? `<div class="kpi"><span>Havale</span><b>${tl(r.havale)}</b><span>kasada değil</span></div>` : ''}<div class="kpi"><span>Gider</span><b>${tl(r.exp_total)}</b>${r.adv_total ? `<span>+ avans ${tl(r.adv_total)}</span>` : ''}</div><div class="kpi hi"><span>Kasada olması gereken nakit</span><b>${tl(r.cash_net)}</b></div></div>
+    <div class="kpis" style="margin:14px 0 0"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon</span></div><div class="kpi"><span>Nakit</span><b>${tl(r.cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(r.card)}</b></div>${r.havale ? `<div class="kpi"><span>Havale</span><b>${tl(r.havale)}</b><span>kasada değil</span></div>` : ''}<div class="kpi"><span>Gider</span><b>${tl(r.exp_total)}</b></div><div class="kpi hi"><span>Kasada olması gereken nakit</span><b>${tl(dayCash(r))}</b></div></div>
+    ${r.adv_total ? `<p class="note" style="margin:10px 0 0">Bugün yazılan avans: <b>${tl(r.adv_total)}</b> — günlük kasadan düşülmez, haftalık kalandan düşer.</p>` : ''}
     ${r.debt || r.debt_in ? `<p class="note" style="margin:10px 0 0">Bugün borç yazılan: <b>${tl(r.debt)}</b> (ciroda ve kasada yok) · Bugün tahsil edilen borç: <b>${tl(r.debt_in)}</b> (ciroya ve kasaya girdi)</p>` : ''}
     ${(bkLast() ?? 99) >= 7 ? `<p class="note" style="margin:10px 0 0">💾 ${bkLast() === null ? 'Henüz yedek indirilmedi.' : `Son yedek ${bkLast()} gün önce.`} Ayarlar sekmesinden <b>Yedek indir</b>.</p>` : ''}
     ${D.open.length && !c ? `<p class="warn" style="margin:12px 0 0">${D.open.length} açık adisyon var. Günü kapatmadan önce Randevular sekmesinden kapatın.</p>` : ''}`;
@@ -381,19 +375,6 @@ function renderPay() {
     </div>`;
   }).join('') : '<p class="empty">Bu hafta için çalışan yok.</p>') +
     '<p class="note">"Ödendi" deyince tutar bugünün tarihiyle giderlere (Maaş ve prim) yazılır ve çalışan kendi panelinde görür. Nakit ödeme kasadan düşer.</p>';
-}
-
-// Yarınki randevular: hazır WhatsApp hatırlatma mesajı; gönderilen işaretlenir
-function renderRem() {
-  const day = nextOpenDay(), L = D.approved.filter(a => a.day === day), sent = L.filter(a => a.wa_remind === remKey(a)).length;
-  $('remBox').hidden = !L.length;
-  if (!L.length) return;
-  $('remBox').innerHTML = `<div class="dh"><h3 style="margin:0">${day === addD(D.today, 1) ? 'Yarınki randevular' : 'Sıradaki açık gün'} · ${esc(fmtD(day))}</h3><span class="tag">${sent}/${L.length} hatırlatıldı</span></div>
-    <p class="note" style="margin:4px 0 10px">Müşteriye hatırlatma mesajı gönderin; gelmeyen sayısını azaltır. Mesaj salon telefonundan WhatsApp ile gider.</p>` +
-    L.map(a => { const ok = a.wa_remind === remKey(a);
-      return `<div class="dbt"><div><b>${esc(hm(a.at))} · ${esc(a.customer_name)}</b>${bt(a.phone)}${D.ns.get(phoneKey(a.phone)) ? ` <span class="warn">⚠ ${D.ns.get(phoneKey(a.phone))} kez gelmedi</span>` : ''}<br><span class="note">${esc(a.service_name)} · ${esc(stName(a.staff_id))}${a.phone ? ' · ' + esc(a.phone) : ''}</span></div>
-      ${!a.phone ? '<span class="note">Telefon yok</span>' : ok ? `<span class="tag">Gönderildi ✓</span> <a class="note" href="${esc(wa(a.phone, remMsg(a)))}" target="_blank" rel="noopener">tekrar</a>`
-        : `<a class="btn sm" style="background:#1c9e4f;color:#fff" data-rem="${a.id}" href="${esc(wa(a.phone, remMsg(a)))}" target="_blank" rel="noopener">WhatsApp'ta hatırlat</a>`}</div>`; }).join('');
 }
 
 // Seçilen günün giderleri; her satır düzeltilebilir veya silinebilir
@@ -562,14 +543,6 @@ function bind() {
       catch (err) { flash = { title: 'Silinemedi', note: errText(err), err: true }; }
       await refresh(); return;
     }
-    const rm = e.target.closest('[data-rem]');
-    if (rm) {
-      const a = D.approved.find(x => x.id === rm.dataset.rem); if (!a) return;
-      a.wa_remind = remKey(a); setTimeout(renderRem, 400);
-      try { await must(sb.from('appointments').update({ wa_remind: remKey(a) }).eq('id', a.id)); }
-      catch (err) { flash = { title: 'Hatırlatma işareti kaydedilemedi', note: errText(err), err: true }; render(); }
-      return;
-    }
     const w1 = e.target.closest('[data-wa1],[data-waskip]');
     if (w1) {
       const id = w1.dataset.wa1 || w1.dataset.waskip;
@@ -619,8 +592,8 @@ function bind() {
     if (wkb) { wk = addD(wk, 7 * +wkb.dataset.wk); if (wk > monday(new Date())) wk = monday(new Date()); await refresh(); return; }
     if (e.target.closest('[data-closeday]')) {
       const r = D.dayRep;
-      if (!window.confirm(`Bugünü kapatıyorsunuz.\n\nCiro: ${tl(r.total)} (nakit ${tl(r.cash)}, kart ${tl(r.card)}${r.havale ? `, havale ${tl(r.havale)}` : ''})\nGider: ${tl(r.exp_total)}${r.adv_total ? `\nAvans: ${tl(r.adv_total)}` : ''}\nKasada olması gereken nakit: ${tl(r.cash_net)}\n\nKapatınca bugüne adisyon ve gider eklenemez. Devam edilsin mi?`)) return;
-      try { await must(sb.rpc('close_day', {})); flash = { title: 'Gün kapatıldı.', note: `Ciro ${tl(r.total)} · Gider ${tl(r.exp_total)} · Kasada olması gereken nakit ${tl(r.cash_net)}` }; }
+      if (!window.confirm(`Bugünü kapatıyorsunuz.\n\nCiro: ${tl(r.total)} (nakit ${tl(r.cash)}, kart ${tl(r.card)}${r.havale ? `, havale ${tl(r.havale)}` : ''})\nGider: ${tl(r.exp_total)}\nKasada olması gereken nakit: ${tl(dayCash(r))}${r.adv_total ? `\n(Bugünkü avans ${tl(r.adv_total)} haftalık hesaptan düşer.)` : ''}\n\nKapatınca bugüne adisyon ve gider eklenemez. Devam edilsin mi?`)) return;
+      try { await must(sb.rpc('close_day', {})); flash = { title: 'Gün kapatıldı.', note: `Ciro ${tl(r.total)} · Gider ${tl(r.exp_total)} · Kasada olması gereken nakit ${tl(dayCash(r))}` }; }
       catch (err) { flash = { title: 'Gün kapatılamadı', note: errText(err), err: true }; }
       await refresh(); scrollTo({ top: 0, behavior: 'smooth' }); return;
     }
