@@ -121,3 +121,9 @@ table.dk tr.dk-t th{border-top:2px solid var(--ink)}
 .pset summary{cursor:pointer;color:var(--mut);font-size:14px}
 .tk.pay .prow b{white-space:nowrap}
 table.dk td.dk-s small{white-space:nowrap}
+/* Tarih aralığı seçimi */
+.rng{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin:0 0 14px}
+.rng>div{flex:1;min-width:9em}
+.rng label{margin-top:0}
+.rng input{margin:0}
+.rng .err{flex-basis:100%;margin:0}

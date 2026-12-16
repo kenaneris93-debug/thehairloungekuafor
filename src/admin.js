@@ -11,13 +11,16 @@ const addD = (s, n) => { const x = pd(s); x.setDate(x.getDate() + n); return ds(
 let wk = monday(new Date());
 // Ciro sekmesinin alt bölümleri ve günlük döküm aralığı
 let sub = 'bugun', dkR = 'bu-hafta';
+// Elle seçilen tarih aralıkları (Ciro raporu ve Günlük döküm için)
+const RG = { pr: null, dk: null };
 const SUBS = [['bugun', 'Bugün'], ['dokum', 'Günlük döküm'], ['hafta', 'Haftalık'], ['gider', 'Giderler'], ['kapanan', 'Kapanan adisyonlar']];
-const DKR = [['bu-hafta', 'Bu hafta'], ['gecen-hafta', 'Geçen hafta'], ['bu-ay', 'Bu ay'], ['gecen-ay', 'Geçen ay']];
+const DKR = [['bu-hafta', 'Bu hafta'], ['gecen-hafta', 'Geçen hafta'], ['bu-ay', 'Bu ay'], ['gecen-ay', 'Geçen ay'], ['ozel', '📅 Tarih seç']];
 function dkRange(k, today = ds(new Date())) {
   const m = monday(pd(today)), [y, mo] = today.split('-').map(Number);
   if (k === 'gecen-hafta') return [addD(m, -7), addD(m, -1)];
   if (k === 'bu-ay') return [today.slice(0, 8) + '01', today];
   if (k === 'gecen-ay') return [ds(new Date(y, mo - 2, 1)), ds(new Date(y, mo - 1, 0))];
+  if (k === 'ozel' && RG.dk) return RG.dk;
   return [m, today];
 }
 
@@ -52,7 +55,7 @@ async function load(sh = shared()) {
     must(sb.from('tickets').select('*,ticket_items(*)').eq('status', 'open').order('opened_at')),
     (() => { const d0 = pd(clDay || ds(new Date())), d1 = new Date(d0); d1.setDate(d1.getDate() + 1);
       return must(sb.from('tickets').select('*,ticket_items(*)').eq('status', 'closed').gte('closed_at', d0.toISOString()).lt('closed_at', d1.toISOString()).order('closed_at', { ascending: false })); })(),
-    must(sb.rpc('revenue_report', { p_from: since(period).toISOString() })),
+    must(sb.rpc('revenue_report', period === 'ozel' && RG.pr ? { p_from: pd(RG.pr[0]).toISOString(), p_to: pd(addD(RG.pr[1], 1)).toISOString() } : { p_from: since(period).toISOString() })),
     must(sb.from('appointments').select('*').eq('status', 'cancelled').eq('wa_sent', 'ok').gte('day', today).order('day').order('at')),
     must(sb.rpc('week_report', { p_monday: wk })),
     must(sb.rpc('period_report', { p_from: today, p_to: today })),
@@ -219,11 +222,12 @@ function render() {
     renderTk();
   }
 
-  const P = [['gun', 'Bugün'], ['hafta', 'Bu hafta'], ['ay', 'Bu ay'], ['tum', 'Tüm zamanlar']];
+  const P = [['gun', 'Bugün'], ['hafta', 'Bu hafta'], ['ay', 'Bu ay'], ['tum', 'Tüm zamanlar'], ['ozel', '📅 Tarih seç']];
   $('period').innerHTML = P.map(([k, l]) => `<button class="chip" data-p="${k}" aria-pressed="${period === k}">${l}</button>`).join('');
+  showRng('pr', period === 'ozel');
   const total = D.report.reduce((a, r) => a + r.total, 0), count = D.report.reduce((a, r) => a + r.tickets, 0);
   const card = D.report.reduce((a, r) => a + r.card, 0), hav = D.report.reduce((a, r) => a + (r.havale || 0), 0), debt = D.report.reduce((a, r) => a + (r.debt || 0), 0), list = D.report.reduce((a, r) => a + r.list_total, 0);
-  $('salonKpi').innerHTML = `<div class="kpi"><span>Salon cirosu</span><b>${tl(total)}</b>${list > total ? `<span>İndirim ${tl(list - total)}</span>` : ''}</div><div class="kpi"><span>Adisyon</span><b>${count}</b></div><div class="kpi"><span>Ortalama adisyon</span><b>${tl(count ? total / count : 0)}</b></div><div class="kpi"><span>Nakit</span><b>${tl(total - card - hav)}</b></div><div class="kpi"><span>Kart</span><b>${tl(card)}</b></div>${hav ? `<div class="kpi"><span>Havale / EFT</span><b>${tl(hav)}</b><span>hesaba geldi</span></div>` : ''}${debt ? `<div class="kpi"><span>Borç yazılan</span><b class="down">${tl(debt)}</b><span>ciroda değil; tahsil edilince girer</span></div>` : ''}`;
+  $('salonKpi').innerHTML = `<div class="kpi"><span>Salon cirosu${period === 'ozel' && RG.pr ? ` · ${esc(trK(RG.pr[0]))} – ${esc(trK(RG.pr[1]))}` : ''}</span><b>${tl(total)}</b>${list > total ? `<span>İndirim ${tl(list - total)}</span>` : ''}</div><div class="kpi"><span>Adisyon</span><b>${count}</b></div><div class="kpi"><span>Ortalama adisyon</span><b>${tl(count ? total / count : 0)}</b></div><div class="kpi"><span>Nakit</span><b>${tl(total - card - hav)}</b></div><div class="kpi"><span>Kart</span><b>${tl(card)}</b></div>${hav ? `<div class="kpi"><span>Havale / EFT</span><b>${tl(hav)}</b><span>hesaba geldi</span></div>` : ''}${debt ? `<div class="kpi"><span>Borç yazılan</span><b class="down">${tl(debt)}</b><span>ciroda değil; tahsil edilince girer</span></div>` : ''}`;
   const per = D.staff.filter(s => s.active || D.report.some(r => r.staff_id === s.id)).map(s => {
     const r = D.report.find(x => x.staff_id === s.id) || { total: 0, tickets: 0 };
     return { n: s.name + (s.active ? '' : ' (ayrıldı)'), v: r.total, k: r.tickets };
@@ -311,9 +315,18 @@ function renderKasa() {
   (D.cats || []).forEach(addCat);
 }
 
+// Tarih aralığı kutusu: seçiliyse görünür; varsayılan bu hafta
+const trK = s => pd(s).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+function showRng(k, on) {
+  $(k + 'C').hidden = !on; if (!on) return;
+  const [f, t] = RG[k] || [monday(new Date()), D.today];
+  if (!$(k + 'C').contains(document.activeElement)) { $(k + 'F').value = f; $(k + 'T').value = t; }
+  $(k + 'F').max = D.today; $(k + 'T').max = D.today;
+}
 // Günlük döküm: satırlar gün, sütunlar çalışanlar ve salon toplamı
 function renderDokum() {
   $('dkR').innerHTML = DKR.map(([k, l]) => `<button class="chip" data-dk="${k}" aria-pressed="${dkR === k}">${l}</button>`).join('');
+  showRng('dk', dkR === 'ozel');
   const R = D.daily;
   if (!R) { $('dkTbl').innerHTML = '<p class="err">Döküm yüklenemedi. Yenile\'ye basın.</p>'; return; }
   const [from, to] = dkRange(dkR, D.today), days = [];
@@ -331,7 +344,7 @@ function renderDokum() {
   $('dkTbl').innerHTML = `<table class="dk"><tr><th>Gün</th><th class="n">Salon</th>${cols.map(s => `<th class="n">${esc(ilk(s.name))}</th>`).join('')}</tr>` +
     days.map(d => { const rows = cell(d); return `<tr${rows.length ? '' : ' class="dk-off"'}><td style="white-space:nowrap">${d === D.today ? '<b>Bugün</b>' : esc(gname(d))}</td>${salon(rows)}${cols.map(s => td(cell(d, s.id))).join('')}</tr>`; }).join('') +
     `<tr class="dk-t"><th>Toplam</th><th class="n">${tl(tot)}</th>${cols.map(s => `<th class="n">${tl(add(R.filter(r => r.staff_id === s.id), 'total'))}</th>`).join('')}</tr></table>` +
-    `<p class="note" style="margin-top:8px">${esc(DKR.find(x => x[0] === dkR)[1])}: ${open} çalışılan gün · günlük ortalama ${tl(open ? tot / open : 0)}.</p>`;
+    `<p class="note" style="margin-top:8px">${dkR === 'ozel' ? esc(trK(from) + ' – ' + trK(to)) : esc(DKR.find(x => x[0] === dkR)[1])}: ${open} çalışılan gün · günlük ortalama ${tl(open ? tot / open : 0)}.</p>`;
 }
 
 // Haftalık çalışan ödemesi: ciro, avans, (ayar varsa) hakediş, ödenecek; "Ödendi" gider olarak yazılır
@@ -483,7 +496,7 @@ function bind() {
   $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return;
     if (tab === 'ayar' && b.dataset.tab !== 'ayar' && dirty.size) { if (!window.confirm('Ayarlarda kaydedilmemiş değişiklikler var. Kaydetmeden çıkılsın mı?')) return; discardAll(); }
     tab = b.dataset.tab; render(); if (tab === 'ayar') renderSettings(); if (tab === 'randevu') cal.render(); if (tab === 'musteri') loadCustomers(); });
-  $('period').addEventListener('click', async e => { const b = e.target.closest('[data-p]'); if (!b) return; period = b.dataset.p; await refresh(); });
+  $('period').addEventListener('click', async e => { const b = e.target.closest('[data-p]'); if (!b) return; period = b.dataset.p; if (period === 'ozel' && !RG.pr) RG.pr = [monday(new Date()), D.today]; await refresh(); });
   $('allOpen').addEventListener('input', e => {
     const el = e.target; if (!el.dataset.tid) return;
     const t = D.open.find(x => x.id === el.dataset.tid), i = t.ticket_items.find(x => x.id === el.dataset.iid);
@@ -513,7 +526,16 @@ function bind() {
     const sb1 = e.target.closest('[data-sb]');
     if (sb1) { sub = sb1.dataset.sb; render(); return; }
     const dkb = e.target.closest('[data-dk]');
-    if (dkb) { dkR = dkb.dataset.dk; renderDokum(); await refresh(); return; }
+    if (dkb) { dkR = dkb.dataset.dk; if (dkR === 'ozel' && !RG.dk) RG.dk = [monday(new Date()), D.today]; renderDokum(); await refresh(); return; }
+    const rgb = e.target.closest('[data-rng]');
+    if (rgb) {
+      const k = rgb.dataset.rng, f = $(k + 'F').value, t = $(k + 'T').value, err = m => { $(k + 'E').textContent = m; };
+      if (!f || !t) return err('İki tarihi de seçin.');
+      if (f > t) return err('Başlangıç, bitişten sonra olamaz.');
+      if (t > D.today) return err('Bitiş bugünden ileri olamaz.');
+      if (k === 'dk' && (pd(t) - pd(f)) / 864e5 > 370) return err('Günlük döküm en fazla 1 yıl gösterir.');
+      err(''); RG[k] = [f, t]; await refresh(); return;
+    }
     const pd1 = e.target.closest('[data-paid]');
     if (pd1) {
       const r = D.wpay.find(x => x.staff_id === pd1.dataset.paid), amt = num($('pa-' + r.staff_id).value);

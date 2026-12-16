@@ -34,6 +34,7 @@
     <div class="box day" id="dayBox"></div>
     <h3 style="margin:24px 0 12px">Ciro raporu</h3>
     <div class="seg" id="period"></div>
+    <div class="rng" id="prC" hidden><div><label for="prF">Başlangıç</label><input id="prF" type="date"></div><div><label for="prT">Bitiş</label><input id="prT" type="date"></div><button class="btn sm" type="button" data-rng="pr">Göster</button><p class="err" id="prE"></p></div>
     <div class="kpis" id="salonKpi"></div>
     <div class="box" style="margin-bottom:24px"><h3>Çalışan cirosu</h3><div class="bars" id="bars"></div></div>
     </div>
@@ -41,6 +42,7 @@
     <div class="box"><h3>Günlük döküm</h3>
       <p class="note" style="margin:2px 0 10px">Her gün kim ne kadar ciro yaptı. Borç yazılanlar ciroda değil; tahsil edildiği gün girer.</p>
       <div class="seg" id="dkR"></div>
+      <div class="rng" id="dkC" hidden><div><label for="dkF">Başlangıç</label><input id="dkF" type="date"></div><div><label for="dkT">Bitiş</label><input id="dkT" type="date"></div><button class="btn sm" type="button" data-rng="dk">Göster</button><p class="err" id="dkE"></p></div>
       <div class="scroll" id="dkTbl"></div>
     </div>
     </div>
