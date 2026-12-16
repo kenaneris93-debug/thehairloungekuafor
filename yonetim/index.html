@@ -56,13 +56,18 @@
         <form id="exF" class="exf">
           <div class="grid2" style="gap:0 12px">
             <div><label for="exA">Tutar (₺)</label><input id="exA" inputmode="numeric" placeholder="Örn. 1.500" required autocomplete="off"></div>
-            <div><label for="exC">Kategori</label><select id="exC"><option>Malzeme</option><option>Kira</option><option>Fatura</option><option>Maaş ve prim</option><option>Mutfak</option><option>Diğer</option><option value="__yaz">✎ Kendim yazayım…</option></select><input id="exCx" maxlength="40" placeholder="Örn. Yemek, Temizlik" autocomplete="off" hidden style="margin-top:8px"></div>
+            <div><label for="exC">Kategori</label><select id="exC"><option value="__yaz">✎ Kendim yazayım…</option></select><input id="exCx" maxlength="40" placeholder="Örn. Yemek, Temizlik" autocomplete="off" hidden style="margin-top:8px"></div>
             <div><label for="exN">Açıklama (isteğe bağlı)</label><input id="exN" maxlength="200" placeholder="Örn. şampuan, elektrik" autocomplete="off"></div>
             <div><label for="exD">Tarih</label><input id="exD" type="date" required></div>
           </div>
           <div class="paybar" style="margin-top:12px"><button class="btn" type="submit" data-exp="Nakit">Ekle · Nakit</button><button class="btn" type="submit" data-exp="Kart">Ekle · Kart</button><button class="btn" type="submit" data-exp="Havale">Ekle · Havale</button></div>
           <p class="note" id="exMsg">Kasadan ödenenler "Nakit", kartla "Kart", banka hesabından "Havale". Kasa hesabından yalnızca Nakit düşer.</p>
         </form>
+        <details id="catEd" class="pset"><summary>Kategorileri düzenle (ekle / sil)</summary>
+          <div class="cd-list" id="catList" style="margin:10px 0"></div>
+          <div class="cd-add"><input id="catNew" maxlength="40" placeholder="Yeni kategori, örn. Temizlik" autocomplete="off" aria-label="Yeni kategori"><button class="btn sm" type="button" id="catAdd">Ekle</button></div>
+          <p class="note" id="catMsg" style="margin:6px 0 0">Silinen kategori yalnızca listeden çıkar; eski giderler değişmez.</p>
+        </details>
         <div class="dh" style="margin-top:18px"><h3 style="font-size:18px;margin:0" id="exH">Bugünün giderleri</h3><div class="wnav"><button class="chip" type="button" data-exd="-1" aria-label="Önceki gün">‹</button><input id="exLD" type="date" aria-label="Gün" style="width:auto;margin:0"><button class="chip" type="button" data-exd="1" aria-label="Sonraki gün">›</button></div></div>
         <p class="note" style="margin:4px 0 8px">Önceki bir günün giderini görmek veya düzeltmek için tarihi değiştirin.</p><div id="exList"></div><datalist id="exCats"></datalist>
       </div>

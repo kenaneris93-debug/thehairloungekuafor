@@ -1771,3 +1771,23 @@ end $$;
 
 -- Yarınki randevu hatırlatması gönderildi mi: gönderildiği andaki "gün saat" saklanır (randevu taşınırsa yeniden gönderilir)
 alter table public.appointments add column if not exists wa_remind text;
+
+-- ============================================================
+-- GİDER KATEGORİLERİ: yönetim ekler / siler (geçmiş giderler etkilenmez)
+-- ============================================================
+create table if not exists public.expense_categories (
+  name text primary key check (length(trim(name)) between 1 and 40),
+  sort int not null default 0,
+  created_at timestamptz not null default now()
+);
+alter table public.expense_categories enable row level security;
+drop policy if exists expcat_admin on public.expense_categories;
+create policy expcat_admin on public.expense_categories for all to authenticated using (is_admin()) with check (is_admin());
+revoke all on public.expense_categories from anon;
+grant select, insert, update, delete on public.expense_categories to authenticated;
+insert into public.expense_categories(name, sort)
+  select x, i from unnest(array['Malzeme','Kira','Fatura','Maaş ve prim','Mutfak','Diğer']) with ordinality t(x, i)
+  on conflict do nothing;
+insert into public.expense_categories(name, sort)
+  select distinct category, 100 from public.expenses where length(trim(category)) between 1 and 40
+  on conflict do nothing;

@@ -65,8 +65,8 @@ export function calendar(host, opt) {
       : `${days[0].toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })} – ${days[6].toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' })}`;
     if (!staff.length) { $('cGrid').innerHTML = '<p class="empty" style="padding:16px">Takvim için önce Ayarlar\'dan çalışan ekleyin.</p>'; return; }
 
-    const lanes = st.view === 'gun' || st.who === 'all' ? staff : staff.filter(s => s.id === st.who);
-    const cols = st.view === 'gun' ? staff.map(s => ({ day: days[0], lanes: [s], label: s.name })) :
+    const lanes = st.who === 'all' || !staff.some(s => s.id === st.who) ? staff : staff.filter(s => s.id === st.who);
+    const cols = st.view === 'gun' ? lanes.map(s => ({ day: days[0], lanes: [s], label: s.name })) :
       days.map(d => ({ day: d, lanes, label: d.toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric' }) }));
     // Görünür saat aralığı: açık günlerin en erken açılışı ile en geç kapanışı, dışarıda kalan randevular dahil
     let a = 24 * 60, b = 0;

@@ -534,6 +534,19 @@ console.log('\nSaat kapatma');
   ok((await db.query(`select wa_remind from appointments where id=$1`, [ap])).rows[0].wa_remind.startsWith(MON), 'Hatırlatma işareti yönetimce kaydedilir');
 }
 
+// ---------- Gider kategorileri ----------
+console.log('\nGider kategorileri');
+{
+  ok((await as('authenticated', ADMIN, `select count(*)::int c from expense_categories`)).rows[0].c >= 6, 'Varsayılan kategoriler var');
+  await as('authenticated', ADMIN, `insert into expense_categories(name, sort) values ('Temizlik', 7)`);
+  await as('authenticated', ADMIN, `delete from expense_categories where name='Mutfak'`);
+  const L = (await as('authenticated', ADMIN, `select name from expense_categories`)).rows.map(r => r.name);
+  ok(L.includes('Temizlik') && !L.includes('Mutfak'), 'Yönetim kategori ekler ve siler');
+  ok((await as('authenticated', MERT, `select count(*)::int c from expense_categories`)).rows[0].c === 0, 'Personel kategorileri görmez');
+  ok(!!(await fails_('authenticated', MERT, `insert into expense_categories(name) values ('X')`)), 'Personel kategori ekleyemez');
+  ok(!!(await fails_('anon', null, `select * from expense_categories`)), 'Ziyaretçi kategorileri göremez');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

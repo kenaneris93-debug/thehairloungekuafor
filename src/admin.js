@@ -67,7 +67,7 @@ async function load(sh = shared()) {
     must(sb.from('appointments').select('*').eq('status', 'noshow').eq('day', today).order('at')),
     sh.ns,
     must(sb.from('advances').select('*').gte('day', avMon + '-01').lte('day', monEnd(avMon)).order('day', { ascending: false }).order('created_at', { ascending: false })),
-    must(sb.from('expenses').select('category').gte('day', addD(today, -120)).order('created_at', { ascending: false }).limit(300)),
+    must(sb.from('expense_categories').select('name').order('sort').order('name')).catch(() => []),
     sh.debt,
     must(sb.rpc('daily_report', { p_from: dkRange(dkR)[0], p_to: dkRange(dkR)[1] })).catch(() => null),
     must(sb.rpc('week_pay', { p_monday: wk })).catch(() => null),
@@ -75,7 +75,7 @@ async function load(sh = shared()) {
   ]);
   D.daily = daily; D.wpay = wpay; D.dkAdv = dkAdv;
   D.adv = adv;
-  D.cats = [...new Set(catRows.map(x => x.category))];
+  D.cats = catRows.map(x => x.name);
   D.debt = new Map(dk.map(r => [r.key, r.debt]));
   D.cx = [...cxToday.map(a => ({ a, kind: 'iptal' })), ...nsToday.map(a => ({ a, kind: 'gelmedi' }))];
   D.ns = new Map(nsc.map(r => [r.key, r.n]));
@@ -264,11 +264,14 @@ function weekText(w) {
     ...(w.debt || w.debt_in || w.debt_open ? [`Borç: bu hafta yazılan ${tl(w.debt)}, tahsil edilen ${tl(w.debt_in)}, toplam açık ${tl(w.debt_open)}`] : []),
     `Kalan: ${tl(w.net)}`, `Kasadaki nakit (nakit ciro − nakit gider − nakit avans): ${tl(w.cash_net)}`].join('\n');
 }
-// Gider kategorileri: sabitler + daha önce elle yazılanlar (seçim listesinde "Kendim yazayım"dan önce)
-function addCat(c) {
-  const sel = $('exC');
-  if (!c || [...sel.options].some(o => o.value === c)) return;
-  const o = document.createElement('option'); o.textContent = c; sel.insertBefore(o, sel.querySelector('[value="__yaz"]'));
+// Gider kategorileri: yönetimin listesi (Kategorileri düzenle) + "Kendim yazayım"
+function renderCats() {
+  const sel = $('exC'), cur = sel.value, L = D.cats || [];
+  if (!sel.contains(document.activeElement)) {
+    sel.innerHTML = L.map(c => `<option>${esc(c)}</option>`).join('') + '<option value="__yaz">✎ Kendim yazayım…</option>';
+    if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+  }
+  if (!$('catEd').contains(document.activeElement)) $('catList').innerHTML = L.length ? L.map(c => `<span class="cd">${esc(c)}<button class="x" type="button" data-catdel="${esc(c)}" aria-label="${esc(c)} kategorisini sil">✕</button></span>`).join('') : '<p class="empty">Kategori yok.</p>';
 }
 // Kapanmış adisyonu düzelt (yalnızca yönetim)
 function openEdit(t) {
@@ -317,7 +320,7 @@ function renderKasa() {
     ${w.adv_total ? `<p class="note" style="margin-top:10px">Ayrıca avans: <b>${tl(w.adv_total)}</b> (Avans sekmesinde).</p>` : ''}`;
   renderDokum(); renderPay();
   if (!$('exD').value) { $('exD').value = D.today; $('exD').max = D.today; }
-  (D.cats || []).forEach(addCat);
+  renderCats();
 }
 
 // Tarih aralığı kutusu: seçiliyse görünür; varsayılan bu hafta
@@ -387,7 +390,7 @@ function renderExList() {
   $('exH').textContent = day === D.today ? 'Bugünün giderleri' : `${kisaT(day)} giderleri`;
   if (document.activeElement !== $('exLD')) { $('exLD').value = day; $('exLD').max = D.today; }
   document.querySelector('[data-exd="1"]').disabled = day >= D.today;
-  $('exCats').innerHTML = [...new Set(['Malzeme', 'Kira', 'Fatura', 'Maaş ve prim', 'Mutfak', 'Diğer', ...(D.cats || [])])].map(c => `<option value="${esc(c)}">`).join('');
+  $('exCats').innerHTML = (D.cats || []).map(c => `<option value="${esc(c)}">`).join('');
   if (edEx && !E.some(e => e.id === edEx)) edEx = null;
   $('exList').innerHTML = E.length ? '<div class="scroll"><table>' + E.map(e => e.id === edEx
     ? `<tr><td colspan="4"><div class="tk" style="margin:0"><div class="grid2" style="gap:0 12px">
@@ -433,6 +436,12 @@ async function doBackup() {
   b.disabled = false; b.textContent = 'Yedek indir';
 }
 
+// Ardışık kapalı günleri aralık olarak gruplar: [[başlangıç, bitiş], ...]
+function cdRanges(L) {
+  const out = [];
+  for (const d of [...new Set(L)].sort()) { const last = out[out.length - 1]; if (last && addD(last[1], 1) === d) last[1] = d; else out.push([d, d]); }
+  return out;
+}
 function renderSettings() {
   const sl = D.settings;
   const dayOpt = v => `<option value="-1" ${+v === -1 ? 'selected' : ''}>Yok</option>` + DAYS.map((d, i) => `<option value="${i}" ${+v === i ? 'selected' : ''}>${d}</option>`).join('');
@@ -451,8 +460,8 @@ function renderSettings() {
     ${(sl.hours || []).map((h, i) => `<div class="set h"><span>${DAYS[i]}</span><label class="chk" style="margin:0"><input type="checkbox" data-h="${i}:open" ${h.open ? 'checked' : ''} aria-label="${DAYS[i]} açık">Açık</label><input type="time" data-h="${i}:s" value="${esc(h.s)}" aria-label="${DAYS[i]} açılış"><input type="time" data-h="${i}:e" value="${esc(h.e)}" aria-label="${DAYS[i]} kapanış"></div>`).join('')}
     <h3 style="margin-top:22px">Özel kapalı günler</h3>
     <p class="note" style="margin:0 0 8px">Bayram, tatil veya izin günü. Bu günlere siteden randevu alınamaz.</p>
-    <div class="cd-add"><input type="date" id="cdDate" min="${D.today}" aria-label="Kapalı gün"><button class="btn sm" type="button" id="cdAdd">Ekle</button></div>
-    <div class="cd-list">${(sl.closed_days || []).filter(x => x >= D.today).sort().map(x => `<span class="cd">${esc(fmtD(x))}<button class="x" data-cdel="${x}" aria-label="${esc(fmtD(x))} kaldır">✕</button></span>`).join('') || '<p class="empty">Özel kapalı gün yok.</p>'}</div>
+    <div class="cd-add rng2"><div><label for="cdDate">Başlangıç</label><input type="date" id="cdDate" min="${D.today}"></div><div><label for="cdEnd">Bitiş (tek gün için boş)</label><input type="date" id="cdEnd" min="${D.today}"></div><button class="btn sm" type="button" id="cdAdd">Ekle</button></div>
+    <div class="cd-list">${cdRanges((sl.closed_days || []).filter(x => x >= D.today)).map(([a, b]) => `<span class="cd">${esc(a === b ? fmtD(a) : `${kisaT(a)} – ${fmtD(b)}`)}<button class="x" data-cdel="${a}|${b}" aria-label="${esc(a === b ? fmtD(a) : kisaT(a) + ' – ' + kisaT(b))} kaldır">✕</button></span>`).join('') || '<p class="empty">Özel kapalı gün yok.</p>'}</div>
   </div>
   <div>
   <div class="box" style="margin-bottom:24px"><h3>Çalışanlar</h3>
@@ -465,9 +474,9 @@ function renderSettings() {
     <p class="note">Kaldırılan çalışanın geçmiş cirosu raporlarda kalır. Çalışanın giriş yapabilmesi için Supabase'de aynı e-postayla bir kullanıcı açılmalıdır (README).</p></div>
   <div class="box"><h3>Hizmetler ve fiyatlar</h3>
     <div class="set sv"><span class="hd">Hizmet</span><span class="hd">Fiyat ₺</span><span class="hd">En fazla ₺</span><span class="hd">Süre dk</span><span></span></div>
-    ${D.services.map(s => `<div class="set sv"><input data-sv="${s.id}:name" value="${esc(s.name)}" aria-label="Hizmet adı"><input type="text" inputmode="numeric" data-sv="${s.id}:price" value="${s.price}" aria-label="Fiyat"><input type="text" inputmode="numeric" data-sv="${s.id}:price_max" value="${s.price_max ?? ''}" placeholder="—" aria-label="En yüksek fiyat"><input type="number" min="5" step="5" data-sv="${s.id}:duration" value="${s.duration}" aria-label="Süre (dakika)"><button class="x" data-delsv="${s.id}" aria-label="${esc(s.name)} hizmetini kaldır">✕</button></div>`).join('')}
+    ${D.services.map((s, i) => `<div class="set sv"><input data-sv="${s.id}:name" value="${esc(s.name)}" aria-label="Hizmet adı"><input type="text" inputmode="numeric" data-sv="${s.id}:price" value="${s.price}" aria-label="Fiyat"><input type="text" inputmode="numeric" data-sv="${s.id}:price_max" value="${s.price_max ?? ''}" placeholder="—" aria-label="En yüksek fiyat"><input type="number" min="5" step="5" data-sv="${s.id}:duration" value="${s.duration}" aria-label="Süre (dakika)"><span class="svb"><button class="x" type="button" data-svmv="${s.id}" data-d="-1" aria-label="${esc(s.name)} yukarı taşı" ${i === 0 ? 'disabled' : ''}>↑</button><button class="x" type="button" data-svmv="${s.id}" data-d="1" aria-label="${esc(s.name)} aşağı taşı" ${i === D.services.length - 1 ? 'disabled' : ''}>↓</button><button class="x" type="button" data-delsv="${s.id}" aria-label="${esc(s.name)} hizmetini kaldır">✕</button></span></div>`).join('')}
     <button class="btn sm" id="addSv">+ Hizmet ekle</button>
-    <p class="note">"En fazla" doluysa fiyat aralık olarak gösterilir; gerçek tutarı berber adisyonda girer.</p></div>
+    <p class="note">"En fazla" doluysa fiyat aralık olarak gösterilir; gerçek tutarı berber adisyonda girer. ↑ ↓ ile sırayı değiştirin; sitede ve adisyonda bu sırayla görünür.</p></div>
   </div>`;
 }
 
@@ -760,6 +769,21 @@ function bind() {
   $('aTk').addEventListener('submit', e => { e.preventDefault(); openTk(null); });
   $('clDay').addEventListener('change', () => { clDay = $('clDay').value || null; $('tkEd').innerHTML = ''; edTk = null; refresh(); });
   $('exLD').addEventListener('change', () => { const v = $('exLD').value; exDay = v && v < D.today ? v : null; edEx = null; refresh(); });
+  $('catAdd').addEventListener('click', async () => {
+    const n = $('catNew').value.trim(), msg = t => { $('catMsg').textContent = t; };
+    if (!n) return msg('Kategori adını yazın.');
+    if (n.length > 40) return msg('En fazla 40 harf.');
+    if ((D.cats || []).some(c => c.toLocaleLowerCase('tr-TR') === n.toLocaleLowerCase('tr-TR'))) return msg('Bu kategori zaten var.');
+    try { await must(sb.from('expense_categories').insert({ name: n, sort: (D.cats || []).length + 1 })); $('catNew').value = ''; msg(`"${n}" eklendi.`); document.activeElement?.blur?.(); await refresh(); }
+    catch (err) { msg('Eklenemedi: ' + errText(err)); }
+  });
+  $('catList').addEventListener('click', async e => {
+    const b = e.target.closest('[data-catdel]'); if (!b) return;
+    const n = b.dataset.catdel;
+    if (!window.confirm(`"${n}" kategorisi listeden silinsin mi?\n\nBu kategoriyle girilmiş eski giderler silinmez, raporlarda aynen kalır.`)) return;
+    try { await must(sb.from('expense_categories').delete().eq('name', n)); $('catMsg').textContent = `"${n}" silindi.`; await refresh(); }
+    catch (err) { $('catMsg').textContent = 'Silinemedi: ' + errText(err); }
+  });
   $('exC').addEventListener('change', () => { const y = $('exC').value === '__yaz'; $('exCx').hidden = !y; if (y) $('exCx').focus(); });
   $('exF').addEventListener('submit', async e => {
     e.preventDefault();
@@ -771,7 +795,10 @@ function bind() {
       await must(sb.from('expenses').insert({ amount, category: cat, note: $('exN').value.trim(), pay, day: $('exD').value || D.today }));
       $('exA').value = ''; $('exN').value = ''; msg(`${cat} ${tl(amount)} (${pay}) eklendi.`);
       { const gd = $('exD').value || D.today; exDay = gd < D.today ? gd : null; }
-      if ($('exC').value === '__yaz') { addCat(cat); $('exC').value = cat; $('exCx').value = ''; $('exCx').hidden = true; }
+      if ($('exC').value === '__yaz') {
+        if (!(D.cats || []).includes(cat)) { try { await must(sb.from('expense_categories').upsert({ name: cat, sort: 50 }, { onConflict: 'name', ignoreDuplicates: true })); D.cats = [...(D.cats || []), cat]; } catch { /* yoksay */ } }
+        renderCats(); $('exC').value = cat; $('exCx').value = ''; $('exCx').hidden = true;
+      }
       document.activeElement?.blur?.(); await refresh();
     } catch (err) { msg('Eklenemedi: ' + errText(err)); }
   });
@@ -804,15 +831,28 @@ function bind() {
   };
   $('undoAll').onclick = discardAll;
   $('ayar').addEventListener('click', async e => {
-    const dst = e.target.closest('[data-delst]'), dsv = e.target.closest('[data-delsv]'), cdel = e.target.closest('[data-cdel]');
-    if (!(dst || dsv || cdel || ['addSt', 'addSv', 'cdAdd'].includes(e.target.id))) return;
+    const dst = e.target.closest('[data-delst]'), dsv = e.target.closest('[data-delsv]'), cdel = e.target.closest('[data-cdel]'), mv = e.target.closest('[data-svmv]');
+    if (!(dst || dsv || cdel || mv || ['addSt', 'addSv', 'cdAdd'].includes(e.target.id))) return;
     if (dirty.size && !(await saveAll())) return;
     try {
+      if (mv) {
+        const L = [...D.services], i = L.findIndex(s => s.id === mv.dataset.svmv), j = i + +mv.dataset.d;
+        if (i < 0 || j < 0 || j >= L.length) return;
+        [L[i], L[j]] = [L[j], L[i]];
+        await Promise.all(L.map((s, k) => s.sort === k + 1 ? null : must(sb.from('services').update({ sort: k + 1 }).eq('id', s.id))));
+        say('✓ Sıra kaydedildi.'); await refresh(); renderSettings();
+        document.querySelector(`[data-svmv="${CSS.escape(mv.dataset.svmv)}"][data-d="${mv.dataset.d}"]`)?.focus();
+        return;
+      }
       if (e.target.id === 'cdAdd' || cdel) {
-        const v = $('cdDate').value, cur = (D.settings.closed_days || []).filter(x => x >= D.today);
-        if (e.target.id === 'cdAdd' && !v) { say('Önce tarihi seçin.', true); return; }
-        const next = cdel ? cur.filter(x => x !== cdel.dataset.cdel) : [...new Set([...cur, v])].sort();
-        if (!cdel && D.approved.some(a => a.day === v)) say(`Dikkat: ${fmtD(v)} için onaylı randevu var. Randevular sekmesinden kontrol edin.`, true);
+        const v = $('cdDate').value, v2 = $('cdEnd').value || v, cur = (D.settings.closed_days || []).filter(x => x >= D.today);
+        if (e.target.id === 'cdAdd' && !v) { say('Önce başlangıç tarihini seçin.', true); return; }
+        if (!cdel && v2 < v) { say('Bitiş, başlangıçtan önce olamaz.', true); return; }
+        const span = []; if (!cdel) for (let d = v; d <= v2 && span.length < 120; d = addD(d, 1)) span.push(d);
+        const [ca, cb] = cdel ? cdel.dataset.cdel.split('|') : [];
+        const next = cdel ? cur.filter(x => x < ca || x > cb) : [...new Set([...cur, ...span])].sort();
+        const hit = cdel ? [] : D.approved.filter(a => span.includes(a.day));
+        if (hit.length) say(`Dikkat: bu günlerde ${hit.length} onaylı randevu var (${[...new Set(hit.map(a => fmtD(a.day)))].join(', ')}). Randevular sekmesinden kontrol edin.`, true);
         await must(sb.from('settings').update({ closed_days: next }).eq('id', 1));
         D.settings.closed_days = next; renderSettings(); return;
       }

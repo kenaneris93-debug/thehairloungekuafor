@@ -127,3 +127,11 @@ table.dk td.dk-s small{white-space:nowrap}
 .rng label{margin-top:0}
 .rng input{margin:0}
 .rng .err{flex-basis:100%;margin:0}
+.svb{display:inline-flex;gap:4px;justify-content:flex-end}
+.svb .x:disabled{opacity:.3;cursor:default}
+.cd-add.rng2{flex-wrap:wrap;align-items:flex-end}
+.cd-add.rng2>div{flex:1;min-width:9em}
+.cd-add.rng2 label{margin-top:0}
+.cd-add.rng2 input{margin:0;width:100%}
+.svb [data-svmv]{color:var(--ink);font-size:18px}
+.svb [data-delsv]{margin-left:10px}
