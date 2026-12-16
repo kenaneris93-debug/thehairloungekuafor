@@ -110,3 +110,4 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - **Haftalık çalışan ödemesi**: `week_pay`, `pay_staff`, `unpay_staff`, `staff_pay_settings` (haftalık sabit ücret ve/veya ciro %). "Ödendi" → giderlere "Maaş ve prim" (bugünün tarihiyle). Çalışan panelinde "Haftalık ödemelerim".
 - Takvimde yarım saat etiketleri (13:30 vb.). Sitede her yorumda Google "G" simgesi + "Google yorumu".
 - Push fonksiyonu v8: haftalık bildirimde havale.
+- **Günü kapat hatırlatması**: `private.day_reminder()` her 10 dk (cron `thl-gun-kapat`). O günün kapanış saatinden 30 dk sonra gün kapatılmamışsa yönetime bir kez bildirim (tip `gun`, push v9). Kapalı / özel kapalı / kapatılmış günde gitmez.

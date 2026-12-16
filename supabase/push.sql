@@ -139,3 +139,26 @@ create trigger adv_events after insert on public.advances for each row execute f
 
 -- GÜVENLİK: arama yolu sabit
 alter function private.appt_reset_reminder() set search_path = public, private;
+
+-- ---------- Günü kapat hatırlatması ----------
+-- Salonun o günkü kapanış saatinden 30 dk sonra gün kapatılmamışsa yönetime bir kez bildirim gider.
+-- (Kapalı gün / özel kapalı gün / zaten kapatılmış gün için gitmez.) Her 10 dakikada kontrol edilir.
+create or replace function private.day_reminder() returns boolean
+language plpgsql security definer set search_path = public, private as $$
+declare d date := salon_today(); h jsonb; cl_days jsonb; e time; loc timestamp := now() at time zone 'Europe/Istanbul';
+begin
+  select s.hours -> (extract(isodow from d)::int - 1), to_jsonb(s.closed_days) into h, cl_days from settings s where s.id = 1;
+  if h is null or not coalesce((h->>'open')::boolean, false) then return false; end if;
+  if cl_days is not null and cl_days ? d::text then return false; end if;
+  if exists (select 1 from day_closings where day = d) then return false; end if;
+  e := (h->>'e')::time;
+  if loc < d + e + interval '30 minutes' then return false; end if;
+  if exists (select 1 from private.cfg where k = 'gun_hatirlat' and v = d::text) then return false; end if;
+  insert into private.cfg(k, v) values ('gun_hatirlat', d::text) on conflict (k) do update set v = excluded.v;
+  perform private.notify('gun');
+  return true;
+end $$;
+revoke all on function private.day_reminder() from public, anon, authenticated;
+
+select cron.unschedule(jobid) from cron.job where jobname = 'thl-gun-kapat';
+select cron.schedule('thl-gun-kapat', '*/10 * * * *', 'select private.day_reminder()');

@@ -40,6 +40,14 @@ Deno.serve(async (req) => {
       (r.debt || r.debt_in ? ` · Borç yazılan ${tl(r.debt ?? 0)}, tahsil edilen ${tl(r.debt_in ?? 0)}` : "") +
       (r.debt_open ? ` · Toplam açık borç ${tl(r.debt_open)}` : "") + (r.open_tickets ? ` · ${r.open_tickets} açık adisyon var!` : "") + " · 💾 Ayarlar > Yedek indir'i unutmayın";
     for (const u of adminIds) targets.set(u, { title: "Haftalık kapanış", body, url: "/yonetim/#hafta" });
+  } else if (type === "gun") {
+    // Günü kapat hatırlatması: yalnızca yönetim
+    const bugun = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" });
+    const { data: r, error } = await sb.rpc("period_report", { p_from: bugun, p_to: bugun });
+    if (error || !r) return new Response("rapor alınamadı: " + (error?.message ?? ""), { status: 500 });
+    const body = `Bugün henüz kapatılmadı. Ciro ${tl(r.total)} (nakit ${tl(r.cash)}, kart ${tl(r.card)}${r.havale ? `, havale ${tl(r.havale)}` : ""}) · ${r.tickets} adisyon · Kasada olması gereken nakit ${tl(r.cash_net)}` +
+      (r.open_tickets ? ` · ${r.open_tickets} açık adisyon var` : "");
+    for (const u of adminIds) targets.set(u, { title: "Günü kapatmayı unutmayın", body, url: "/yonetim/" });
   } else if (type === "avans") {
     // Çalışan kendi avansını yazdı: yönetime bilgi
     const { data: v } = await sb.from("advances").select("amount,pay,note,staff_id").eq("id", id).single();
