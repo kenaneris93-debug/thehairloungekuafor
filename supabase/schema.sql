@@ -1693,3 +1693,81 @@ begin
 end $$;
 revoke execute on function public.week_pay(date), public.pay_staff(uuid, date, int, text, text), public.unpay_staff(uuid) from public, anon;
 grant execute on function public.week_pay(date), public.pay_staff(uuid, date, int, text, text), public.unpay_staff(uuid) to authenticated;
+
+-- ============================================================
+-- SAAT KAPATMA (çalışanın özel işi) + RANDEVU HATIRLATMA İŞARETİ
+-- ============================================================
+create table if not exists public.time_blocks (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid not null references public.staff(id),
+  day date not null,
+  at time not null,
+  duration int not null check (duration between 15 and 900),
+  note text not null default '' check (length(note) <= 120),
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now()
+);
+create index if not exists time_blocks_day on public.time_blocks(day, staff_id);
+alter table public.time_blocks enable row level security;
+drop policy if exists tb_read on public.time_blocks;
+create policy tb_read on public.time_blocks for select to authenticated using (is_admin() or staff_id = my_staff_id());
+drop policy if exists tb_ins on public.time_blocks;
+create policy tb_ins on public.time_blocks for insert to authenticated
+  with check (is_admin() or (staff_id = my_staff_id() and created_by = auth.uid() and day >= salon_today()));
+drop policy if exists tb_del on public.time_blocks;
+create policy tb_del on public.time_blocks for delete to authenticated using (is_admin() or (staff_id = my_staff_id() and day >= salon_today()));
+revoke all on public.time_blocks from anon;
+grant select, insert, delete on public.time_blocks to authenticated;
+
+-- Onaylı randevunun üstüne saat kapatılamaz (önce randevu taşınmalı)
+create or replace function public.time_blocks_check() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare m int := extract(epoch from new.at)::int / 60; c text;
+begin
+  select customer_name || ' ' || to_char(x.at, 'HH24:MI') into c from appointments x
+   where x.staff_id = new.staff_id and x.day = new.day and x.status = 'approved'
+     and m < extract(epoch from x.at)::int / 60 + x.duration and extract(epoch from x.at)::int / 60 < m + new.duration
+   order by x.at limit 1;
+  if c is not null then raise exception 'Bu saatlerde onaylı randevu var (%). Önce randevuyu taşıyın.', c; end if;
+  return new;
+end $$;
+drop trigger if exists time_blocks_check on public.time_blocks;
+create trigger time_blocks_check before insert on public.time_blocks for each row execute function public.time_blocks_check();
+
+-- Web sitesi: kapatılan saatler de dolu görünür
+create or replace function public.busy_slots(d1 date, d2 date)
+returns table(day date, staff_id uuid, at time, duration int)
+language sql stable security definer set search_path = public as $$
+  select day, staff_id, at, duration from appointments
+  where day between d1 and least(d2, d1 + 40) and status = 'approved'
+  union all
+  select day, staff_id, at, duration from time_blocks
+  where day between d1 and least(d2, d1 + 40);
+$$;
+
+-- Randevu talebi kontrolü: kapatılan saatlere talep alınmaz
+create or replace function public.slot_ok(sid uuid, d date, t time, dur int, ignore_id uuid default null)
+returns boolean language plpgsql stable security definer set search_path = public as $$
+declare h jsonb; wd int; st staff; a int; b int; m int;
+begin
+  wd := (extract(isodow from d)::int) - 1;
+  select hours -> wd into h from settings where id = 1;
+  if h is null or not coalesce((h->>'open')::boolean, false) then return false; end if;
+  select * into st from staff where id = sid and active;
+  if not found or st.off_day = wd then return false; end if;
+  a := greatest(extract(epoch from (h->>'s')::time)::int / 60, extract(epoch from st.start_time)::int / 60);
+  b := least(extract(epoch from (h->>'e')::time)::int / 60, extract(epoch from st.end_time)::int / 60);
+  m := extract(epoch from t)::int / 60;
+  if m < a or m + dur > b then return false; end if;
+  if exists (select 1 from time_blocks k where k.staff_id = sid and k.day = d
+      and m < extract(epoch from k.at)::int / 60 + k.duration and extract(epoch from k.at)::int / 60 < m + dur) then return false; end if;
+  return not exists (
+    select 1 from appointments x
+    where x.staff_id = sid and x.day = d and x.status = 'approved'
+      and (ignore_id is null or x.id <> ignore_id)
+      and m < extract(epoch from x.at)::int / 60 + x.duration
+      and extract(epoch from x.at)::int / 60 < m + dur);
+end $$;
+
+-- Yarınki randevu hatırlatması gönderildi mi: gönderildiği andaki "gün saat" saklanır (randevu taşınırsa yeniden gönderilir)
+alter table public.appointments add column if not exists wa_remind text;

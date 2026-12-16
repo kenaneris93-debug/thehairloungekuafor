@@ -111,3 +111,6 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Takvimde yarım saat etiketleri (13:30 vb.). Sitede her yorumda Google "G" simgesi + "Google yorumu".
 - Push fonksiyonu v8: haftalık bildirimde havale.
 - **Günü kapat hatırlatması**: `private.day_reminder()` her 10 dk (cron `thl-gun-kapat`). O günün kapanış saatinden 30 dk sonra gün kapatılmamışsa yönetime bir kez bildirim (tip `gun`, push v9). Kapalı / özel kapalı / kapatılmış günde gitmez.
+- **Yarınki randevular** kutusu (Randevular sekmesi): bir sonraki açık günün onaylı randevuları, hazır WhatsApp hatırlatma mesajı; gönderilen `appointments.wa_remind` ile işaretlenir (randevu taşınırsa yeniden gönderilir).
+- **Giderler**: liste varsayılan bugünü gösterir; tarih seçip önceki günlerin giderleri görülür, **Düzelt** ile tutar/kategori/açıklama/tarih/ödeme şekli değiştirilir. Kapatılmış güne değişiklik yapılamaz (önce günü yeniden açın).
+- **Saat kapat** (takvimde, yönetim + personel): `time_blocks` tablosu. Kapatılan saat sitede dolu görünür (`busy_slots`), web talebi alınmaz (`slot_ok`). Onaylı randevunun üstüne kapatılamaz. Çalışan yalnızca kendi saatini, bugün ve sonrası için kapatır/kaldırır; yönetim hepsini görür ve kaldırabilir.

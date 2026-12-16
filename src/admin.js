@@ -28,6 +28,14 @@ const stName = id => (D.staff.find(s => s.id === id) || { name: '?' }).name;
 const msgFor = t => (D.settings.msg_tpl || '').replace('{ad}', hitap(t.customer_name)).replace('{link}', D.settings.review_link || '');
 const okMsg = a => `Merhaba ${hitap(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} için ${a.service_name} randevunuz onaylandı (berber: ${stName(a.staff_id)}). The Hair Lounge, ${D.settings.addr}`;
 const cxMsg = a => `Merhaba ${hitap(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} randevunuz iptal edilmiştir. Yeni bir saat için bize yazabilirsiniz. The Hair Lounge`;
+// Bir sonraki açık gün (yarın; yarın kapalıysa ilk açık gün) ve o günün randevu hatırlatma mesajı
+function nextOpenDay() {
+  const h = D.settings.hours || [], cd = D.settings.closed_days || [];
+  for (let i = 1; i <= 14; i++) { const d = addD(D.today, i), x = h[(pd(d).getDay() + 6) % 7]; if (x && x.open && !cd.includes(d)) return d; }
+  return addD(D.today, 1);
+}
+const remMsg = a => `Merhaba ${hitap(a.customer_name)}, ${a.day === addD(D.today, 1) ? 'yarın' : fmtD(a.day)} saat ${hm(a.at)} için ${a.service_name} randevunuz var (berber: ${stName(a.staff_id)}). Gelemeyecekseniz lütfen bize haber verin. The Hair Lounge, ${D.settings.addr}`;
+const remKey = a => `${a.day} ${a.at}`;
 const noMsg = a => `Merhaba ${hitap(a.customer_name)}, maalesef ${fmtD(a.day)} saat ${hm(a.at)} için randevu talebinizi karşılayamıyoruz. Başka bir saat için bize yazabilirsiniz. The Hair Lounge`;
 const closedFlash = (t, pay) => {
   const title = pay === 'Borç' ? `${t.customer_name} adisyonu borç olarak yazıldı (${tl(sum(t))}).` : `${t.customer_name} adisyonu kapandı (${tl(sum(t))}, ${pay}).`;
@@ -35,6 +43,8 @@ const closedFlash = (t, pay) => {
 };
 const bt = ph => { const k = phoneKey(ph); return k && D.debt?.has(k) ? debtTag(D.debt.get(k), tl) : ''; };
 let clDay = null, edTk = null;
+// Giderler listesi: gösterilen gün (boşsa bugün) ve düzeltilen gider
+let exDay = null, edEx = null;
 // Avans: gösterilen ay (YYYY-MM)
 let avMon = ds(new Date()).slice(0, 7);
 const monEnd = m => { const [y, mo] = m.split('-').map(Number); return ds(new Date(y, mo, 0)); };
@@ -60,7 +70,7 @@ async function load(sh = shared()) {
     must(sb.rpc('week_report', { p_monday: wk })),
     must(sb.rpc('period_report', { p_from: today, p_to: today })),
     must(sb.from('day_closings').select('day,closed_at,totals').eq('day', today).maybeSingle()),
-    must(sb.from('expenses').select('*').gte('day', wk).lte('day', addD(wk, 6)).order('day', { ascending: false }).order('created_at', { ascending: false })),
+    must(sb.from('expenses').select('*').eq('day', exDay || today).order('created_at', { ascending: false })),
     must(sb.from('appointments').select('*').eq('status', 'cancelled').gte('cancelled_at', mid.toISOString()).order('cancelled_at', { ascending: false })),
     must(sb.from('appointments').select('*').eq('status', 'noshow').eq('day', today).order('at')),
     sh.ns,
@@ -244,6 +254,7 @@ function render() {
   renderAdv();
   $('msgs').innerHTML = D.msgs.length ? `<div class="box" style="margin-bottom:24px;border-color:#1c9e4f"><h3>Gönderilecek WhatsApp mesajları <span class="badge">${D.msgs.length}</span></h3><p class="note" style="margin:0 0 10px">Personelin yazdığı, değiştirdiği veya iptal ettiği randevular. Salon telefonundan gönderin.</p>` +
     D.msgs.map(({ a, kind }) => `<div class="tk"><header><b>${esc(a.customer_name)}</b><span class="tag">${kind === 'iptal' ? 'İptal bilgisi' : 'Randevu bilgisi'}</span></header><p style="margin:6px 0" class="note">${esc(fmtD(a.day))} ${esc(hm(a.at))} · ${esc(a.service_name)} · ${esc(stName(a.staff_id))} · ${esc(a.phone)}</p><div class="row"><a class="btn wa sm" data-wa1="${a.id}" data-wkind="${kind}" href="${esc(wa(a.phone, kind === 'iptal' ? cxMsg(a) : okMsg(a)))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a><button class="btn ghost sm" style="color:var(--ink)" data-waskip="${a.id}" data-wkind="${kind}">Gönderme</button></div></div>`).join('') + '</div>' : '';
+  renderRem();
   $('upc').innerHTML = D.approved.length ? '<div class="scroll"><table><tr><th>Gün</th><th>Saat</th><th>Müşteri</th><th>Hizmet</th><th>Berber</th><th></th></tr>' + D.approved.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td class="n">${esc(hm(a.at))}</td><td>${esc(a.customer_name)}<br><span class="note">${esc(a.phone)}</span></td><td>${esc(a.service_name)}</td><td>${esc(stName(a.staff_id))}</td><td style="white-space:nowrap">${D.paid.has(a.id) ? (D.tkSt.get(a.id) === 'closed' ? '<span class="tag">Tamamlandı ✓</span>' : '<span class="tag">Adisyon açık</span>') : `<button class="btn sm" data-coa="${a.id}" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button> <button class="x" data-cancel="${a.id}" aria-label="Randevuyu iptal et">✕</button>`}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Onaylı randevu yok.</p>';
 
   renderBackup();
@@ -304,8 +315,7 @@ function renderKasa() {
     ${w.open_tickets && thisWk ? `<p class="warn">${w.open_tickets} açık adisyon var; kapatılınca ciroya eklenir.</p>` : ''}
     <a class="btn ghost sm" style="color:var(--ink);margin-top:8px" href="https://wa.me/?text=${encodeURIComponent(weekText(w))}" target="_blank" rel="noopener">Raporu WhatsApp'ta paylaş</a>`;
 
-  $('exList').innerHTML = D.expenses.length ? '<div class="scroll"><table>' + D.expenses.map(e => `<tr><td style="white-space:nowrap">${esc(kisaT(e.day))}</td><td>${esc(e.category)}${e.note ? `<br><span class="note">${esc(e.note)}</span>` : ''}</td><td class="n">${tl(e.amount)}<br><span class="note">${e.pay}</span></td><td><button class="x" data-delex="${e.id}" aria-label="Gideri sil">✕</button></td></tr>`).join('') + `<tr><th colspan="2">Toplam</th><th class="n">${tl(D.expenses.reduce((a, e) => a + e.amount, 0))}</th><th></th></tr></table></div>` : '<p class="empty">Bu hafta gider girilmedi.</p>';
-  $('exH').textContent = thisWk ? 'Bu haftanın giderleri' : `${kisaT(w.from)} – ${kisaT(addD(w.from, 6))} giderleri`;
+  renderExList();
   $('exSum').innerHTML = `<div class="dh"><span class="note">${thisWk ? 'Bu hafta' : 'Geçmiş hafta'}</span><div class="wnav"><button class="chip" data-wk="-1" aria-label="Önceki hafta">‹</button><span>${esc(kisaT(w.from))} – ${esc(kisaT(addD(w.from, 6)))}</span><button class="chip" data-wk="1" aria-label="Sonraki hafta" ${thisWk ? 'disabled' : ''}>›</button></div></div>
     <div class="kpis" style="margin:12px 0"><div class="kpi hi"><span>Toplam gider</span><b>${tl(w.exp_total)}</b></div><div class="kpi"><span>Nakit (kasadan)</span><b>${tl(w.exp_cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(w.exp_card)}</b></div><div class="kpi"><span>Havale</span><b>${tl(w.exp_havale || 0)}</b></div></div>
     ${w.exp_by_cat.length ? '<table>' + w.exp_by_cat.map(c => `<tr><td>${esc(c.category)}</td><td class="n">${tl(c.total)}</td></tr>`).join('') + '</table>' : '<p class="empty">Bu hafta gider yok.</p>'}
@@ -371,6 +381,41 @@ function renderPay() {
     </div>`;
   }).join('') : '<p class="empty">Bu hafta için çalışan yok.</p>') +
     '<p class="note">"Ödendi" deyince tutar bugünün tarihiyle giderlere (Maaş ve prim) yazılır ve çalışan kendi panelinde görür. Nakit ödeme kasadan düşer.</p>';
+}
+
+// Yarınki randevular: hazır WhatsApp hatırlatma mesajı; gönderilen işaretlenir
+function renderRem() {
+  const day = nextOpenDay(), L = D.approved.filter(a => a.day === day), sent = L.filter(a => a.wa_remind === remKey(a)).length;
+  $('remBox').hidden = !L.length;
+  if (!L.length) return;
+  $('remBox').innerHTML = `<div class="dh"><h3 style="margin:0">${day === addD(D.today, 1) ? 'Yarınki randevular' : 'Sıradaki açık gün'} · ${esc(fmtD(day))}</h3><span class="tag">${sent}/${L.length} hatırlatıldı</span></div>
+    <p class="note" style="margin:4px 0 10px">Müşteriye hatırlatma mesajı gönderin; gelmeyen sayısını azaltır. Mesaj salon telefonundan WhatsApp ile gider.</p>` +
+    L.map(a => { const ok = a.wa_remind === remKey(a);
+      return `<div class="dbt"><div><b>${esc(hm(a.at))} · ${esc(a.customer_name)}</b>${bt(a.phone)}${D.ns.get(phoneKey(a.phone)) ? ` <span class="warn">⚠ ${D.ns.get(phoneKey(a.phone))} kez gelmedi</span>` : ''}<br><span class="note">${esc(a.service_name)} · ${esc(stName(a.staff_id))}${a.phone ? ' · ' + esc(a.phone) : ''}</span></div>
+      ${!a.phone ? '<span class="note">Telefon yok</span>' : ok ? `<span class="tag">Gönderildi ✓</span> <a class="note" href="${esc(wa(a.phone, remMsg(a)))}" target="_blank" rel="noopener">tekrar</a>`
+        : `<a class="btn sm" style="background:#1c9e4f;color:#fff" data-rem="${a.id}" href="${esc(wa(a.phone, remMsg(a)))}" target="_blank" rel="noopener">WhatsApp'ta hatırlat</a>`}</div>`; }).join('');
+}
+
+// Seçilen günün giderleri; her satır düzeltilebilir veya silinebilir
+function renderExList() {
+  const day = exDay || D.today, E = D.expenses;
+  $('exH').textContent = day === D.today ? 'Bugünün giderleri' : `${kisaT(day)} giderleri`;
+  if (document.activeElement !== $('exLD')) { $('exLD').value = day; $('exLD').max = D.today; }
+  document.querySelector('[data-exd="1"]').disabled = day >= D.today;
+  $('exCats').innerHTML = [...new Set(['Malzeme', 'Kira', 'Fatura', 'Maaş ve prim', 'Mutfak', 'Diğer', ...(D.cats || [])])].map(c => `<option value="${esc(c)}">`).join('');
+  if (edEx && !E.some(e => e.id === edEx)) edEx = null;
+  $('exList').innerHTML = E.length ? '<div class="scroll"><table>' + E.map(e => e.id === edEx
+    ? `<tr><td colspan="4"><div class="tk" style="margin:0"><div class="grid2" style="gap:0 12px">
+        <div><label for="xeA">Tutar (₺)</label><input id="xeA" inputmode="numeric" value="${e.amount}" autocomplete="off"></div>
+        <div><label for="xeC">Kategori</label><input id="xeC" list="exCats" maxlength="40" value="${esc(e.category)}" autocomplete="off"></div>
+        <div><label for="xeN">Açıklama</label><input id="xeN" maxlength="200" value="${esc(e.note || '')}" autocomplete="off"></div>
+        <div><label for="xeD">Tarih</label><input id="xeD" type="date" max="${D.today}" value="${e.day}"></div></div>
+        <label for="xeP">Ödeme şekli</label><select id="xeP">${['Nakit', 'Kart', 'Havale'].map(p => `<option ${p === e.pay ? 'selected' : ''}>${p}</option>`).join('')}</select>
+        <div class="btns" style="margin-top:10px"><button class="btn sm" type="button" data-exsave="${e.id}">Kaydet</button><button class="btn ghost sm" type="button" style="color:var(--ink)" data-exx>Vazgeç</button></div>
+        <p class="err" id="xeErr"></p></div></td></tr>`
+    : `<tr><td>${esc(e.category)}${e.note ? `<br><span class="note">${esc(e.note)}</span>` : ''}</td><td class="n">${tl(e.amount)}<br><span class="note">${e.pay}</span></td><td><button class="btn sm ghost" type="button" style="color:var(--ink)" data-edex="${e.id}">Düzelt</button></td><td><button class="x" data-delex="${e.id}" aria-label="Gideri sil">✕</button></td></tr>`).join('') +
+    `<tr><th>Toplam</th><th class="n">${tl(E.reduce((a, e) => a + e.amount, 0))}</th><th></th><th></th></tr></table></div>`
+    : `<p class="empty">${day === D.today ? 'Bugün' : esc(kisaT(day))} gider girilmedi.</p>`;
 }
 
 function renderAdv() {
@@ -517,6 +562,14 @@ function bind() {
       catch (err) { flash = { title: 'Silinemedi', note: errText(err), err: true }; }
       await refresh(); return;
     }
+    const rm = e.target.closest('[data-rem]');
+    if (rm) {
+      const a = D.approved.find(x => x.id === rm.dataset.rem); if (!a) return;
+      a.wa_remind = remKey(a); setTimeout(renderRem, 400);
+      try { await must(sb.from('appointments').update({ wa_remind: remKey(a) }).eq('id', a.id)); }
+      catch (err) { flash = { title: 'Hatırlatma işareti kaydedilemedi', note: errText(err), err: true }; render(); }
+      return;
+    }
     const w1 = e.target.closest('[data-wa1],[data-waskip]');
     if (w1) {
       const id = w1.dataset.wa1 || w1.dataset.waskip;
@@ -582,6 +635,24 @@ function bind() {
       if (!window.confirm(`${x.category} ${tl(x.amount)} gideri silinsin mi?`)) return;
       try { await must(sb.from('expenses').delete().eq('id', x.id)); } catch (err) { flash = { title: 'Gider silinemedi', note: errText(err), err: true }; }
       await refresh(); return;
+    }
+    const exd = e.target.closest('[data-exd]');
+    if (exd) { exDay = addD(exDay || D.today, +exd.dataset.exd); if (exDay >= D.today) exDay = null; edEx = null; await refresh(); return; }
+    const ede = e.target.closest('[data-edex]');
+    if (ede) { edEx = ede.dataset.edex; renderExList(); $('xeA')?.focus(); return; }
+    if (e.target.closest('[data-exx]')) { edEx = null; renderExList(); return; }
+    const exs = e.target.closest('[data-exsave]');
+    if (exs) {
+      const amount = num($('xeA').value), category = $('xeC').value.trim(), day = $('xeD').value, err = m => { $('xeErr').textContent = m; };
+      if (!amount) return err('Tutarı girin.');
+      if (!category) return err('Kategori yazın.');
+      if (!day || day > D.today) return err('Geçerli bir tarih seçin.');
+      exs.disabled = true;
+      try {
+        await must(sb.from('expenses').update({ amount, category, note: $('xeN').value.trim(), pay: $('xeP').value, day }).eq('id', exs.dataset.exsave));
+        flash = { title: `${category} ${tl(amount)} gideri düzeltildi.` }; edEx = null; await refresh();
+      } catch (er) { err('Kaydedilemedi: ' + errText(er)); exs.disabled = false; }
+      return;
     }
     const avm = e.target.closest('[data-avm]');
     if (avm) { avMon = monShift(avMon, +avm.dataset.avm); await refresh(); return; }
@@ -711,6 +782,7 @@ function bind() {
   };
   $('aTk').addEventListener('submit', e => { e.preventDefault(); openTk(null); });
   $('clDay').addEventListener('change', () => { clDay = $('clDay').value || null; $('tkEd').innerHTML = ''; edTk = null; refresh(); });
+  $('exLD').addEventListener('change', () => { const v = $('exLD').value; exDay = v && v < D.today ? v : null; edEx = null; refresh(); });
   $('exC').addEventListener('change', () => { const y = $('exC').value === '__yaz'; $('exCx').hidden = !y; if (y) $('exCx').focus(); });
   $('exF').addEventListener('submit', async e => {
     e.preventDefault();
@@ -721,6 +793,7 @@ function bind() {
       if (!cat) { msg('Gider adını yazın (örn. Yemek).'); $('exCx').focus(); return; }
       await must(sb.from('expenses').insert({ amount, category: cat, note: $('exN').value.trim(), pay, day: $('exD').value || D.today }));
       $('exA').value = ''; $('exN').value = ''; msg(`${cat} ${tl(amount)} (${pay}) eklendi.`);
+      { const gd = $('exD').value || D.today; exDay = gd < D.today ? gd : null; }
       if ($('exC').value === '__yaz') { addCat(cat); $('exC').value = cat; $('exCx').value = ''; $('exCx').hidden = true; }
       document.activeElement?.blur?.(); await refresh();
     } catch (err) { msg('Eklenemedi: ' + errText(err)); }

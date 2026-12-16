@@ -6,7 +6,7 @@ const SNAP = 15;          // boş alana tıklayınca saat 15 dakikaya yuvarlanı
 
 export function calendar(host, opt) {
   // opt: { admin: bool, myStaff: id|null, ctx: () => ({ settings, services, staff }), notify: flash => void, changed: () => Promise }
-  const st = { view: 'gun', cur: new Date(), who: opt.myStaff || 'all', appts: [], edit: null, paid: new Set(), tk: new Map(), ns: new Map(), walk: [] };
+  const st = { view: 'gun', cur: new Date(), who: opt.myStaff || 'all', appts: [], edit: null, paid: new Set(), tk: new Map(), ns: new Map(), walk: [], blk: [] };
   st.cur.setHours(0, 0, 0, 0);
 
   host.innerHTML = `
@@ -15,10 +15,11 @@ export function calendar(host, opt) {
       <div class="calnav"><button class="x" id="cPrev" aria-label="Önceki">‹</button><button class="chip" id="cToday">Bugün</button><button class="x" id="cNext" aria-label="Sonraki">›</button></div>
       <b id="cTitle"></b>
       <select id="cWho" aria-label="Berber" ${opt.myStaff ? 'hidden' : ''}></select>
+      <button class="chip blkbtn" type="button" id="cBlk">⛔ Saat kapat</button>
     </div>
     <div id="cForm"></div>
     <div class="scroll"><div class="cal" id="cGrid"></div></div>
-    <p class="note">Boş bir saate dokunarak ya da sağ alttaki <b>+ Randevu</b> düğmesiyle randevu ekleyin; bir randevuya dokunarak düzenleyin veya silin. Kesikli çerçeveli: onay bekliyor · sarı: adisyon açık · yeşil ✓: tamamlandı · üstü çizili: gelmedi. Randevusuz (kapıdan) adisyonlar da açıldığı saatte görünür.</p>`;
+    <p class="note">Boş bir saate dokunarak ya da sağ alttaki <b>+ Randevu</b> düğmesiyle randevu ekleyin; bir randevuya dokunarak düzenleyin veya silin. Kesikli çerçeveli: onay bekliyor · sarı: adisyon açık · yeşil ✓: tamamlandı · üstü çizili: gelmedi. Randevusuz (kapıdan) adisyonlar da açıldığı saatte görünür. Gri taralı: kapatılan saat (özel iş); sitede dolu görünür.</p>`;
 
   const range = () => {
     if (st.view === 'gun') return [new Date(st.cur)];
@@ -33,7 +34,7 @@ export function calendar(host, opt) {
     const days = range();
     const d0 = new Date(days[0]); d0.setHours(0, 0, 0, 0); const d1 = new Date(days[days.length - 1]); d1.setHours(24, 0, 0, 0);
     const soft = (p, f) => Promise.resolve(p).then(f, () => f([]));
-    const [appts, ns, debt, walk] = await Promise.all([
+    const [appts, ns, debt, walk, blk] = await Promise.all([
       must(sb.from('appointments').select('*')
         .gte('day', ds(days[0])).lte('day', ds(days[days.length - 1]))
         .in('status', ['approved', 'pending', 'noshow']).order('at')),
@@ -42,7 +43,10 @@ export function calendar(host, opt) {
       // Randevusuz (kapıdan gelen) adisyonlar: açıldığı saatte takvimde gösterilir
       soft(must(sb.from('tickets').select('id,customer_name,staff_id,status,opened_at,ticket_items(service_name)')
         .is('appointment_id', null).gte('opened_at', d0.toISOString()).lt('opened_at', d1.toISOString()).order('opened_at')), L => L),
+      // Kapatılan saatler (çalışanın özel işi)
+      soft(must(sb.from('time_blocks').select('*').gte('day', ds(days[0])).lte('day', ds(days[days.length - 1])).order('at')), L => L),
     ]);
+    st.blk = blk;
     st.appts = appts; st.ns = ns; st.debt = debt;
     st.walk = walk.map(t => { const o = new Date(t.opened_at);
       return { ...t, day: ds(o), m: o.getHours() * 60 + o.getMinutes(),
@@ -70,6 +74,7 @@ export function calendar(host, opt) {
     if (a >= b) { a = 9 * 60; b = 21 * 60; }
     for (const x of st.appts) { a = Math.min(a, toM(x.at)); b = Math.max(b, toM(x.at) + x.duration); }
     for (const x of st.walk) { a = Math.min(a, x.m); b = Math.max(b, x.m + x.duration); }
+    for (const x of st.blk) { a = Math.min(a, toM(x.at)); b = Math.max(b, toM(x.at) + x.duration); }
     a = Math.floor(a / 60) * 60; b = Math.ceil(b / 60) * 60;
     st.a = a;
     const H = (b - a) * PX, today = ds(new Date());
@@ -86,6 +91,10 @@ export function calendar(host, opt) {
         const nw = new Date(), nm = nw.getHours() * 60 + nw.getMinutes();
         const nowLine = k === today && nm >= a && nm <= b ? `<i class="nowl" style="top:${(nm - a) * PX}px" aria-hidden="true"></i>` : '';
         return `<div class="cc ${off ? 'off' : ''}" style="height:${H}px;background-size:100% ${30 * PX}px" data-day="${k}" data-lanes="${c.lanes.map(l => l.id).join(',')}">` + nowLine +
+          st.blk.filter(x => x.day === k && c.lanes.some(l => l.id === x.staff_id)).map(x => {
+            const li = c.lanes.findIndex(l => l.id === x.staff_id), n = c.lanes.length;
+            return `<button class="ev blk" data-blk="${x.id}" style="top:${(toM(x.at) - a) * PX}px;height:${Math.max(x.duration * PX - 2, 18)}px;left:calc(${li / n * 100}% + 2px);width:calc(${100 / n}% - 4px)"><b>${esc(hm(x.at))}–${esc(fromM(toM(x.at) + x.duration))}</b> Kapalı<small>${esc(x.note || 'özel iş')}${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''}</small></button>`;
+          }).join('') +
           evs.map(x => {
             const li = c.lanes.findIndex(l => l.id === x.staff_id), n = c.lanes.length;
             const top = (toM(x.at) - a) * PX, ht = Math.max(x.duration * PX - 2, 18);
@@ -205,6 +214,16 @@ export function calendar(host, opt) {
     if (t.closest('#cToday')) { st.cur = new Date(); st.cur.setHours(0, 0, 0, 0); return reload(); }
     if (t.closest('#aX')) { $('cForm').innerHTML = ''; st.edit = null; return; }
     if (t.closest('[data-walk]')) return;
+    if (t.closest('#cBlk')) return blockForm();
+    const bk = t.closest('[data-blk]');
+    if (bk) return blockBox(st.blk.find(x => x.id === bk.dataset.blk));
+    if (t.closest('#bDel') && st.bEdit) {
+      const x = st.bEdit;
+      if (!window.confirm(`${fmtD(x.day)} ${hm(x.at)} kapatması kaldırılsın mı? Saat sitede yeniden boş görünür.`)) return;
+      try { await must(sb.from('time_blocks').delete().eq('id', x.id)); opt.notify({ title: 'Kapatılan saat açıldı.', note: `${fmtD(x.day)} ${hm(x.at)} artık randevuya açık.` }); $('cForm').innerHTML = ''; st.bEdit = null; }
+      catch (err) { $('aErr').textContent = errText(err); return; }
+      return reload();
+    }
     const ev = t.closest('[data-ev]');
     if (ev) return openForm(st.appts.find(x => x.id === ev.dataset.ev));
     const col = t.closest('.cc');
@@ -257,6 +276,21 @@ export function calendar(host, opt) {
   host.addEventListener('change', e => { if (e.target.id === 'cWho') { st.who = e.target.value; render(); } });
 
   host.addEventListener('submit', async e => {
+    if (e.target.id === 'blF') {
+      e.preventDefault();
+      const sid = opt.myStaff || $('bB').value, day = $('bD').value, f = toM($('bS').value), to = toM($('bE').value), err = m => { $('aErr').textContent = m; };
+      if (!sid) return err('Berber seçin.');
+      if (!day || !$('bS').value || !$('bE').value) return err('Gün ve saatleri girin.');
+      if (day < ds(new Date())) return err('Geçmiş bir gün kapatılamaz.');
+      if (to <= f) return err('Bitiş saati başlangıçtan sonra olmalı.');
+      const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
+      try {
+        await must(sb.from('time_blocks').insert({ staff_id: sid, day, at: fromM(f), duration: to - f, note: $('bN').value.trim() }));
+        opt.notify({ title: `${fmtD(day)} ${fromM(f)}–${fromM(to)} kapatıldı.`, note: 'Bu saatler sitede dolu görünür; müşteri talep oluşturamaz.' });
+        $('cForm').innerHTML = ''; st.cur = pd(day); return reload();
+      } catch (er) { err(errText(er)); btn.disabled = false; }
+      return;
+    }
     e.preventDefault();
     const x = st.edit;
     const p = {
@@ -277,6 +311,36 @@ export function calendar(host, opt) {
     } catch (err) { $('aErr').textContent = errText(err); return; }
     reload();
   });
+
+  // Saat kapatma: çalışanın özel işi (banka, doktor vb.). Sitede dolu görünür.
+  function blockForm() {
+    const staff = staffList(), n = new Date(), m = Math.ceil((n.getHours() * 60 + n.getMinutes() + 1) / 30) * 30;
+    const day = ds(st.cur) >= ds(n) ? ds(st.cur) : ds(n), s0 = day === ds(n) && m < 23 * 60 ? m : 12 * 60;
+    $('cForm').innerHTML = `<form class="box" id="blF" style="margin-bottom:16px">
+      <h3>Saat kapat</h3>
+      <p class="note" style="margin:0 0 10px">Özel işiniz olduğunda (banka, doktor…) seçtiğiniz saatler sitede <b>dolu</b> görünür, müşteri o saate randevu talebi oluşturamaz.</p>
+      <div class="frm">
+        ${opt.myStaff ? '' : `<div><label for="bB">Berber</label><select id="bB">${staff.map(s => `<option value="${s.id}" ${st.who === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>`}
+        <div><label for="bD">Gün</label><input id="bD" type="date" required min="${ds(n)}" value="${day}"></div>
+        <div><label for="bS">Başlangıç</label><input id="bS" type="time" step="900" required value="${fromM(s0)}"></div>
+        <div><label for="bE">Bitiş</label><input id="bE" type="time" step="900" required value="${fromM(Math.min(s0 + 60, 23 * 60 + 45))}"></div>
+        <div><label for="bN">Not (isteğe bağlı)</label><input id="bN" maxlength="120" placeholder="Örn. banka" autocomplete="off"></div>
+      </div>
+      <div class="btns" style="margin-top:14px"><button class="btn" type="submit">Saatleri kapat</button><button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Vazgeç</button></div>
+      <p class="err" id="aErr"></p></form>`;
+    $('cForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  function blockBox(x) {
+    if (!x) return;
+    st.bEdit = x;
+    const mine = opt.admin || x.staff_id === opt.myStaff, past = x.day < ds(new Date());
+    $('cForm').innerHTML = `<div class="box" style="margin-bottom:16px"><h3>Kapatılan saat</h3>
+      <p style="margin:0 0 4px"><b>${esc(fmtD(x.day))} · ${esc(hm(x.at))}–${esc(fromM(toM(x.at) + x.duration))}</b></p>
+      <p class="note" style="margin:0 0 12px">${esc(name(x.staff_id))}${x.note ? ' · ' + esc(x.note) : ''} · sitede dolu görünüyor</p>
+      <div class="btns">${mine && (opt.admin || !past) ? '<button class="btn" type="button" id="bDel" style="background:#c8202f;color:#fff">Kapatmayı kaldır</button>' : ''}<button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Kapat</button></div>
+      <p class="err" id="aErr"></p></div>`;
+    $('cForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
 
   // Köşedeki "+ Randevu" düğmesi: bugünün bir sonraki yarım saatiyle yeni randevu formu
   function add() {

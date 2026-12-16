@@ -63,7 +63,8 @@
           <div class="paybar" style="margin-top:12px"><button class="btn" type="submit" data-exp="Nakit">Ekle · Nakit</button><button class="btn" type="submit" data-exp="Kart">Ekle · Kart</button><button class="btn" type="submit" data-exp="Havale">Ekle · Havale</button></div>
           <p class="note" id="exMsg">Kasadan ödenenler "Nakit", kartla "Kart", banka hesabından "Havale". Kasa hesabından yalnızca Nakit düşer.</p>
         </form>
-        <h3 style="margin-top:18px;font-size:18px" id="exH">Bu haftanın giderleri</h3><div id="exList"></div>
+        <div class="dh" style="margin-top:18px"><h3 style="font-size:18px;margin:0" id="exH">Bugünün giderleri</h3><div class="wnav"><button class="chip" type="button" data-exd="-1" aria-label="Önceki gün">‹</button><input id="exLD" type="date" aria-label="Gün" style="width:auto;margin:0"><button class="chip" type="button" data-exd="1" aria-label="Sonraki gün">›</button></div></div>
+        <p class="note" style="margin:4px 0 8px">Önceki bir günün giderini görmek veya düzeltmek için tarihi değiştirin.</p><div id="exList"></div><datalist id="exCats"></datalist>
       </div>
       <div class="box"><h3>Gider özeti</h3><div id="exSum"></div></div>
     </div>
@@ -94,7 +95,7 @@
         </div>
         <p class="note" id="tMsg">Müşteri hemen ödüyorsa "Aç ve kapat" düğmelerini kullanın; ciroya o anda işlenir.</p>
       </form>
-    </div><div id="pendBox" class="box" style="margin-bottom:24px"><h3>Onay bekleyen randevular</h3><div id="pend"></div></div><div id="openBox" class="box" style="margin-bottom:24px"><h3>Açık adisyonlar</h3><div id="allOpen"></div></div><div id="cxBox" class="box" style="margin-bottom:24px" hidden><h3>Bugün iptal edilenler ve gelmeyenler</h3><div id="cxList"></div></div><div id="msgs"></div><div class="box" style="margin-bottom:24px"><h3>Takvim</h3><div id="calHost"></div></div><div class="box"><h3>Yaklaşan onaylı randevular</h3><div id="upc"></div></div></section>
+    </div><div id="pendBox" class="box" style="margin-bottom:24px"><h3>Onay bekleyen randevular</h3><div id="pend"></div></div><div id="openBox" class="box" style="margin-bottom:24px"><h3>Açık adisyonlar</h3><div id="allOpen"></div></div><div id="cxBox" class="box" style="margin-bottom:24px" hidden><h3>Bugün iptal edilenler ve gelmeyenler</h3><div id="cxList"></div></div><div id="msgs"></div><div id="remBox" class="box" style="margin-bottom:24px" hidden></div><div class="box" style="margin-bottom:24px"><h3>Takvim</h3><div id="calHost"></div></div><div class="box"><h3>Yaklaşan onaylı randevular</h3><div id="upc"></div></div></section>
   <section id="t-avans" hidden>
     <div class="grid2" style="margin-bottom:24px">
       <div class="box"><h3>Avans ver</h3>

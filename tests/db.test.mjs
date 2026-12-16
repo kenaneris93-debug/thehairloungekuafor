@@ -508,6 +508,32 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok(e2.exp_total === e0.exp_total && (await db.query(`select count(*)::int c from staff_payments`)).rows[0].c === 0, 'Ödeme geri alınınca gider de silinir');
 }
 
+// ---------- Saat kapatma (çalışanın özel işi) ----------
+console.log('\nSaat kapatma');
+{
+  const ids = Object.fromEntries((await db.query(`select name, id from staff`)).rows.map(r => [r.name, r.id]));
+  const mert = ids.Mert, emre = ids.Emre;
+  const ins = `insert into time_blocks(staff_id, day, at, duration, note) values ($1,$2,$3,$4,'banka') returning id`;
+  const b1 = (await as('authenticated', MERT, ins, [mert, MON, '12:00', 60])).rows[0].id;
+  ok(!!b1, 'Çalışan kendi saatini kapatabilir');
+  const busy = (await as('anon', null, `select * from busy_slots($1,$1) where staff_id=$2 and at='12:00'`, [MON, mert])).rows;
+  ok(busy.length === 1 && busy[0].duration === 60, 'Kapatılan saat sitede dolu görünür');
+  ok(/dolu/.test(await fails_('anon', null, `select request_appointment('Web Müşteri','0532 444 55 66',$1,$2,$3,'12:30',false)`, [svc, mert, MON]) || ''), 'Kapalı saate web talebi alınmaz');
+  ok(!(await fails_('anon', null, `select request_appointment('Web Müşteri','0532 444 55 66',$1,$2,$3,'14:00',false)`, [svc, mert, MON])), 'Kapalı olmayan saate talep alınır');
+  ok(!!(await fails_('authenticated', MERT, ins, [emre, MON, '10:00', 30])), 'Çalışan başkasının saatini kapatamaz');
+  ok(!!(await fails_('authenticated', MERT, ins, [mert, '2020-01-06', '10:00', 30])), 'Geçmiş güne saat kapatılamaz');
+  ok((await as('authenticated', EMRE, `select count(*)::int c from time_blocks where id=$1`, [b1])).rows[0].c === 0, 'Başka çalışan kapatılan saati görmez');
+  await as('authenticated', EMRE, `delete from time_blocks where id=$1`, [b1]);
+  ok((await db.query(`select count(*)::int c from time_blocks where id=$1`, [b1])).rows[0].c === 1, 'Başka çalışan silemez');
+  ok((await as('authenticated', ADMIN, `select count(*)::int c from time_blocks`)).rows[0].c >= 1, 'Yönetim tüm kapatmaları görür');
+  const ap = (await as('authenticated', ADMIN, `select save_appointment(null,'Onaylı Müşteri','0532 444 77 88',$1,$2,$3,'16:00',false) id`, [svc, mert, MON])).rows[0].id;
+  ok(/onaylı randevu/.test(await fails_('authenticated', MERT, ins, [mert, MON, '15:30', 60]) || ''), 'Onaylı randevunun üstüne saat kapatılamaz');
+  await as('authenticated', MERT, `delete from time_blocks where id=$1`, [b1]);
+  ok((await db.query(`select count(*)::int c from time_blocks where id=$1`, [b1])).rows[0].c === 0, 'Çalışan kendi kapatmasını kaldırabilir');
+  await as('authenticated', ADMIN, `update appointments set wa_remind = day || ' ' || at where id=$1`, [ap]);
+  ok((await db.query(`select wa_remind from appointments where id=$1`, [ap])).rows[0].wa_remind.startsWith(MON), 'Hatırlatma işareti yönetimce kaydedilir');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);
