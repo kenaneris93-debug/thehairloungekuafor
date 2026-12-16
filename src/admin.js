@@ -48,7 +48,7 @@ const shared = () => { const sh = { ns: must(sb.rpc('noshow_counts')), debt: mus
 async function load(sh = shared()) {
   const today = ds(new Date());
   const mid = new Date(); mid.setHours(0, 0, 0, 0);
-  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay] = await Promise.all([
+  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay, dkAdv] = await Promise.all([
     must(sb.from('settings').select('*').eq('id', 1).single()),
     must(sb.from('services').select('*').eq('active', true).order('sort')),
     must(sb.from('staff').select('*').order('sort')),
@@ -71,8 +71,9 @@ async function load(sh = shared()) {
     sh.debt,
     must(sb.rpc('daily_report', { p_from: dkRange(dkR)[0], p_to: dkRange(dkR)[1] })).catch(() => null),
     must(sb.rpc('week_pay', { p_monday: wk })).catch(() => null),
+    must(sb.from('advances').select('staff_id,amount').gte('day', dkRange(dkR)[0]).lte('day', dkRange(dkR)[1])).catch(() => []),
   ]);
-  D.daily = daily; D.wpay = wpay;
+  D.daily = daily; D.wpay = wpay; D.dkAdv = dkAdv;
   D.adv = adv;
   D.cats = [...new Set(catRows.map(x => x.category))];
   D.debt = new Map(dk.map(r => [r.key, r.debt]));
@@ -345,9 +346,12 @@ function renderDokum() {
     return `<td class="n dk-s"><b>${tl(t)}</b>${t ? `<br><small class="note">${[['nakit', add(rows, 'cash')], ['kart', c], ['havale', h]].filter(x => x[1]).map(x => `${x[0]} ${tl(x[1])}`).join('<br>')}</small>` : ''}${db ? `<br><small class="down">+ borç ${tl(db)}</small>` : ''}</td>`;
   };
   const tot = add(R, 'total'), open = days.filter(d => cell(d).length).length;
+  const A = D.dkAdv || [], advOf = sid => A.filter(x => x.staff_id === sid).reduce((a, x) => a + x.amount, 0), av = A.reduce((a, x) => a + x.amount, 0);
   $('dkTbl').innerHTML = `<table class="dk"><tr><th>Gün</th><th class="n">Salon</th>${cols.map(s => `<th class="n">${esc(ilk(s.name))}</th>`).join('')}</tr>` +
     days.map(d => { const rows = cell(d); return `<tr${rows.length ? '' : ' class="dk-off"'}><td style="white-space:nowrap">${d === D.today ? '<b>Bugün</b>' : esc(gname(d))}</td>${salon(rows)}${cols.map(s => td(cell(d, s.id))).join('')}</tr>`; }).join('') +
-    `<tr class="dk-t"><th>Toplam</th><th class="n">${tl(tot)}</th>${cols.map(s => `<th class="n">${tl(add(R.filter(r => r.staff_id === s.id), 'total'))}</th>`).join('')}</tr></table>` +
+    `<tr class="dk-t"><th>Toplam ciro</th><th class="n">${tl(tot)}</th>${cols.map(s => `<th class="n">${tl(add(R.filter(r => r.staff_id === s.id), 'total'))}</th>`).join('')}</tr>` +
+    (av ? `<tr><td>Avans</td><td class="n down">− ${tl(av)}</td>${cols.map(s => { const v = advOf(s.id); return `<td class="n${v ? ' down' : ''}">${v ? '− ' + tl(v) : '—'}</td>`; }).join('')}</tr>` +
+      `<tr class="dk-t"><th>Avans sonrası</th><th class="n">${tl(tot - av)}</th>${cols.map(s => `<th class="n">${tl(add(R.filter(r => r.staff_id === s.id), 'total') - advOf(s.id))}</th>`).join('')}</tr>` : '') + `</table>` +
     `<p class="note" style="margin-top:8px">${dkR === 'ozel' ? esc(trK(from) + ' – ' + trK(to)) : esc(DKR.find(x => x[0] === dkR)[1])}: ${open} çalışılan gün · günlük ortalama ${tl(open ? tot / open : 0)}.</p>`;
 }
 
