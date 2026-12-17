@@ -182,12 +182,16 @@ export function calendar(host, opt) {
       <p class="note" style="margin:0 0 12px">${esc(x.service_name)} · Berber: <b>${esc(name(x.staff_id))}</b> (ciro bu berbere yazılır)</p>
       <label for="coP">Tahsil edilen ücret (₺)${sv && sv.price_max ? ` · liste ${pr(sv)}` : ''}</label>
       <input id="coP" type="text" inputmode="numeric" value="${sv ? sv.price : ''}">
+      <label for="coU">🛍 Ürün satışı (₺) <span class="note">— varsa; berber cirosuna girmez</span></label>
+      <input id="coU" type="text" inputmode="numeric" placeholder="Ürün sattıysan tutarı yaz" autocomplete="off">
+      <div class="tot" style="margin:10px 0 0"><span>Toplam</span><span class="price" id="coT">${tl(sv ? sv.price : 0)}</span></div>
       <p class="note" style="margin:14px 0 6px">Ödeme nasıl yapıldı?</p>
       <div class="paybar"><button class="btn" type="button" data-co="Nakit">Nakit</button><button class="btn" type="button" data-co="Kart">Kart</button><button class="btn" type="button" data-co="Havale">Havale</button><button class="btn borc" type="button" data-co="Borç">Borç yaz</button></div>
       <div class="btns" style="margin-top:10px"><button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Vazgeç</button></div>
       <p class="err" id="aErr"></p>
     </div>`;
     $('cForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('coF').addEventListener('input', () => { $('coT').textContent = tl(num($('coP').value) + num($('coU').value)); });
     $('coP').focus(); $('coP').select();
   }
 
@@ -255,13 +259,13 @@ export function calendar(host, opt) {
     }
     const co = t.closest('[data-co]');
     if (co && x) {
-      const price = num($('coP').value);
+      const price = num($('coP').value), urun = num($('coU').value);
       if (!/\d/.test($('coP').value)) { $('aErr').textContent = 'Ücreti girin.'; return; }
       host.querySelectorAll('[data-co]').forEach(b => { b.disabled = true; });
       try {
-        await must(sb.rpc('checkout_appointment', { p_id: x.id, p_pay: co.dataset.co, p_price: price }));
+        await must(sb.rpc('checkout_appointment', { p_id: x.id, p_pay: co.dataset.co, p_price: price, p_urun: urun }));
         $('cForm').innerHTML = ''; st.edit = null;
-        opt.closed?.({ customer_name: x.customer_name, phone: x.phone, consent: x.consent, ticket_items: [{ price }] }, co.dataset.co);
+        opt.closed?.({ customer_name: x.customer_name, phone: x.phone, consent: x.consent, ticket_items: [{ price }, ...(urun ? [{ price: urun }] : [])] }, co.dataset.co);
         await opt.changed();
       } catch (err) { $('aErr').textContent = errText(err); host.querySelectorAll('[data-co]').forEach(b => { b.disabled = false; }); return; }
       return reload();

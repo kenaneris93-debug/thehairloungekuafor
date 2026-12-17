@@ -628,6 +628,12 @@ console.log('\nÜrün tutarı');
   const pb = b.staff.find(x => x.id === mert), pa = a.staff.find(x => x.id === mert);
   ok(a.urun === b.urun + 1050 && a.total === b.total + price + 1050, 'Ürün tutarı salon toplamında ayrı');
   ok(pa.total === pb.total + price && pa.urun === pb.urun + 1050, 'Ürün tutarı berber cirosuna girmez');
+  const ap2 = (await db.query(`insert into appointments(customer_name, phone, service_id, service_name, staff_id, day, at, duration, status, consent)
+    values ('Ürünlü Randevu','0532 777 66 99', $1, 'Saç kesimi', $2, salon_today() + 21, '16:00', 30, 'approved', false) returning id`, [svc, mert])).rows[0].id;
+  const c0 = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  const ck = (await as('authenticated', ADMIN, `select checkout_appointment($1,'Nakit',1000,350) id`, [ap2])).rows[0].id;
+  const c1 = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  ok((await db.query(`select count(*)::int c from ticket_items where ticket_id=$1`, [ck])).rows[0].c === 2 && c1.urun === c0.urun + 350 && c1.staff.find(x => x.id === mert).total === c0.staff.find(x => x.id === mert).total + 1000, 'Randevudan kapatırken ürün tutarı ayrı yazılır');
   ok((await as('authenticated', ADMIN, `select count(*)::int c from product_list() where active`)).rows[0].c === (await db.query(`select count(*)::int c from products where active`)).rows[0].c, 'Genel ürün kaydı listede görünmez');
 }
 

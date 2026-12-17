@@ -2201,3 +2201,33 @@ begin
 end $$;
 revoke execute on function public.add_ticket_amount(uuid, int, text) from public, anon;
 grant execute on function public.add_ticket_amount(uuid, int, text) to authenticated;
+
+-- ============================================================
+-- RANDEVUDAN ADİSYON KAPATIRKEN ÜRÜN TUTARI (elle)
+-- ============================================================
+drop function if exists public.checkout_appointment(uuid, text, int);
+create or replace function public.checkout_appointment(p_id uuid, p_pay text, p_price int, p_urun int default 0)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare a appointments; lp int; tid uuid;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_pay not in ('Kart','Nakit','Havale','Borç') then raise exception 'Ödeme şekli geçersiz'; end if;
+  if p_price is null or p_price < 0 then raise exception 'Fiyat geçersiz'; end if;
+  if coalesce(p_urun, 0) < 0 or p_urun > 100000 then raise exception 'Ürün tutarı geçersiz'; end if;
+  select * into a from appointments where id = p_id for update;
+  if not found or a.status <> 'approved' then raise exception 'Onaylı randevu bulunamadı'; end if;
+  if a.staff_id is null then raise exception 'Randevunun berberi yok'; end if;
+  if exists (select 1 from tickets where appointment_id = p_id) then raise exception 'Bu randevunun adisyonu zaten var'; end if;
+  select price into lp from services where id = a.service_id;
+  insert into tickets(staff_id, appointment_id, customer_name, phone, consent, status, pay, closed_at, closed_by)
+    values (a.staff_id, a.id, a.customer_name, a.phone, a.consent, 'closed', p_pay, now(), auth.uid())
+    returning id into tid;
+  insert into ticket_items(ticket_id, service_name, list_price, price) values (tid, a.service_name, coalesce(lp, p_price), p_price);
+  if coalesce(p_urun, 0) > 0 then
+    insert into ticket_items(ticket_id, service_name, list_price, price, product_id)
+      values (tid, 'Ürün', p_urun, p_urun, 'a0000000-0000-0000-0000-0000000000a1');
+  end if;
+  return tid;
+end $$;
+revoke execute on function public.checkout_appointment(uuid, text, int, int) from public, anon;
+grant execute on function public.checkout_appointment(uuid, text, int, int) to authenticated;
