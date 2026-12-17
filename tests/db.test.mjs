@@ -547,6 +547,69 @@ console.log('\nGider kategorileri');
   ok(!!(await fails_('anon', null, `select * from expense_categories`)), 'Ziyaretçi kategorileri göremez');
 }
 
+// ---------- Ürün satışı ----------
+console.log('\nÜrün satışı');
+{
+  const mert = (await db.query(`select id from staff where name='Mert'`)).rows[0].id;
+  const today = (await db.query(`select salon_today()::text d`)).rows[0].d;
+  const mon = (await db.query(`select date_trunc('week', salon_today())::date::text m`)).rows[0].m;
+  const price = (await db.query(`select price from services where id=$1`, [svc])).rows[0].price;
+  const wax = (await as('authenticated', ADMIN, `insert into products(name, price, cost, stock) values ('Wax', 300, 120, 5) returning id`)).rows[0].id;
+  ok(!!(await fails_('authenticated', MERT, `insert into products(name, price) values ('X', 1)`)), 'Personel ürün ekleyemez');
+  ok((await as('authenticated', MERT, `select name, price, stock from products`)).rows.length === 1, 'Personel ürün listesini görür');
+  ok(!!(await fails_('authenticated', MERT, `select cost from products`)), 'Personel alış fiyatını göremez');
+  ok(!!(await fails_('anon', null, `select name from products`)), 'Ziyaretçi ürünleri göremez');
+  ok((await as('authenticated', ADMIN, `select * from product_list()`)).rows[0].cost === 120, 'Yönetim alış fiyatını görür');
+  ok((await as('authenticated', MERT, `select * from product_list()`)).rows.length === 0, 'Personel product_list ile maliyet göremez');
+  const b = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  const wb = (await as('authenticated', ADMIN, `select * from week_pay($1) where staff_id=$2`, [mon, mert])).rows[0];
+  // Hizmet + ürün adisyonu
+  const t1 = (await as('authenticated', MERT, `select open_ticket('Ürünlü','0532 555 44 33',false,$1) id`, [JSON.stringify([{ service_id: svc }, { product_id: wax, price: 1 }])])).rows[0].id;
+  const it = (await db.query(`select service_name, price, product_id from ticket_items where ticket_id=$1 and product_id is not null`, [t1])).rows[0];
+  ok(it && it.service_name === 'Wax' && it.price === 300, 'Personel ürün ekler, fiyatı değiştiremez');
+  // Sadece ürün, adsız
+  const t2 = (await as('authenticated', MERT, `select open_ticket('','',false,$1) id`, [JSON.stringify([{ product_id: wax }])])).rows[0].id;
+  ok((await db.query(`select customer_name from tickets where id=$1`, [t2])).rows[0].customer_name === 'Ürün satışı', 'Sadece ürün satışı adsız açılır');
+  ok(!!(await fails_('authenticated', MERT, `select open_ticket('','',false,$1)`, [JSON.stringify([{ service_id: svc }])])), 'Hizmette müşteri adı yine zorunlu');
+  // Açık adisyona ekle/çıkar
+  const i3 = (await as('authenticated', MERT, `select add_ticket_product($1,$2) id`, [t1, wax])).rows[0].id;
+  ok(!!(await fails_('authenticated', EMRE, `select add_ticket_product($1,$2)`, [t1, wax])), 'Başkasının adisyonuna ürün eklenemez');
+  await as('authenticated', MERT, `select remove_ticket_product($1)`, [i3]);
+  ok((await db.query(`select count(*)::int c from ticket_items where ticket_id=$1`, [t1])).rows[0].c === 2, 'Açık adisyondan ürün çıkarılır');
+  ok(!!(await fails_('authenticated', MERT, `select remove_ticket_product((select id from ticket_items where ticket_id=$1))`, [t2])), 'Tek kalem çıkarılamaz');
+  ok((await db.query(`select stock from products where id=$1`, [wax])).rows[0].stock === 5, 'Açık adisyonda stok düşmez');
+  await as('authenticated', ADMIN, `select close_ticket($1,'Nakit','[]')`, [t1]);
+  await as('authenticated', ADMIN, `select close_ticket($1,'Kart','[]')`, [t2]);
+  ok((await db.query(`select stock from products where id=$1`, [wax])).rows[0].stock === 3, 'Kapanınca stok düşer');
+  ok(!!(await fails_('authenticated', MERT, `select add_ticket_product($1,$2)`, [t1, wax])), 'Kapalı adisyona ürün eklenmez');
+  const a = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  const pb = b.staff.find(x => x.id === mert), pa = a.staff.find(x => x.id === mert);
+  ok(a.total === b.total + price + 600 && a.urun === (b.urun || 0) + 600, 'Salon toplamı hizmet + ürün, ürün ayrı görünür');
+  ok(a.hizmet === a.total - a.urun, 'Hizmet = toplam − ürün');
+  ok(pa.total === pb.total + price && pa.urun === (pb.urun || 0) + 600, 'Berber cirosuna ürün girmez, ayrı yazılır');
+  const wa = (await as('authenticated', ADMIN, `select * from week_pay($1) where staff_id=$2`, [mon, mert])).rows[0];
+  ok(wa.ciro === wb.ciro + price, 'Haftalık hakediş cirosuna ürün girmez');
+  const dr = (await as('authenticated', ADMIN, `select coalesce(sum(total),0)::int s, coalesce(sum(urun),0)::int u from daily_report($1,$1)`, [today])).rows[0];
+  ok(dr.s === a.total && dr.u === a.urun, 'Günlük döküm ürün toplamı rapora eşit');
+  const rr = (await as('authenticated', ADMIN, `select coalesce(sum(total),0)::int s, coalesce(sum(urun),0)::int u from revenue_report(now() - interval '1 day')`)).rows[0];
+  ok(rr.u >= 600 && rr.s >= rr.u, 'Ciro sekmesi ürün tutarını ayrı verir');
+  const pr = (await as('authenticated', ADMIN, `select * from product_report($1,$1)`, [today])).rows[0];
+  ok(pr.qty === 2 && pr.total === 600 && pr.cost === 240 && pr.stock === 3, 'Ürün raporu adet, tutar, maliyet, stok');
+  ok(!!(await fails_('authenticated', MERT, `select * from product_report($1,$1)`, [today])), 'Personel ürün raporunu göremez');
+  // Borçla ürün: tahsilatta orantılı ürün payı
+  const t4 = (await as('authenticated', MERT, `select open_ticket('Ürün Borçlu','0532 555 99 88',false,$1) id`, [JSON.stringify([{ service_id: svc }, { product_id: wax }])])).rows[0].id;
+  await as('authenticated', ADMIN, `select close_ticket($1,'Borç','[]')`, [t4]);
+  const c0 = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  await as('authenticated', ADMIN, `select pay_debt('5325559988',$1,'Nakit')`, [price + 300]);
+  const c1 = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  ok(c1.urun === c0.urun + 300 && c1.total === c0.total + price + 300, 'Borç tahsilatında ürün payı ayrılır');
+  const mc = (await as('authenticated', MERT, `select coalesce(sum(urun),0)::int u from my_collections(now() - interval '1 day')`)).rows[0].u;
+  ok(mc >= 300, 'Personel tahsilatlarında ürün payı görünür');
+  // Silince stok geri
+  await as('authenticated', ADMIN, `select delete_ticket($1)`, [t2]);
+  ok((await db.query(`select stock from products where id=$1`, [wax])).rows[0].stock === 3, 'Kapalı ürün adisyonu silinince stok geri eklenir');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

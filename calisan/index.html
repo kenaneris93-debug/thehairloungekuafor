@@ -28,10 +28,11 @@
   <div id="pushHost"></div>
   <div class="box" id="tkBox" style="margin-bottom:24px" hidden><div class="dh"><h3>Yeni adisyon</h3><button class="x" type="button" id="tkClose" aria-label="Kapat">✕</button></div>
       <form id="newTk">
-        <label for="cName">Müşteri adı</label><input id="cName" required autocomplete="off">
+        <label for="cName">Müşteri adı</label><input id="cName" autocomplete="off">
         <label for="cPhone">Telefon (WhatsApp, isteğe bağlı)</label><input id="cPhone" inputmode="tel" placeholder="05xx xxx xx xx">
         <label class="chk" for="cMk" style="margin-top:12px"><input type="checkbox" id="cMk"><span>Müşteri memnuniyet ve yorum mesajı almayı kabul etti.</span></label>
         <label>Hizmetler</label><div class="chips svg2" id="pick"></div>
+        <div id="pickPW" hidden><label>Ürün satışı <span class="note">(ciroma girmez, ayrı sayılır)</span></label><div class="chips svg2" id="pickP"></div></div>
         <div id="pickPr"></div><div class="tot"><span>Toplam</span><span class="price" id="pickTot">0 ₺</span></div>
         <button class="btn" type="submit" style="width:100%;justify-content:center">Adisyonu aç</button>
         <p class="note" id="formMsg">Adisyonu yalnızca yönetim kapatabilir.</p>

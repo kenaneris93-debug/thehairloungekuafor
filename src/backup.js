@@ -44,7 +44,7 @@ function xlsx(sheets) {
 }
 
 export async function backup() {
-  const [staff, services, tickets, items, appts, exps, advs, dps, notes, closings, debts] = await Promise.all([
+  const [staff, services, tickets, items, appts, exps, advs, dps, notes, closings, debts, prods] = await Promise.all([
     all('staff', 'id,name,title,email,active,start_time,end_time,off_day'),
     all('services', 'id,name,price,price_max,duration,active'),
     all('tickets'),
@@ -56,6 +56,7 @@ export async function backup() {
     all('customer_notes', '*', 'key'),
     all('day_closings', '*', 'day'),
     must(sb.rpc('debt_list')),
+    must(sb.rpc('product_list')).catch(() => []),
   ]);
   const sn = id => (staff.find(s => s.id === id) || {}).name || '';
   const byT = new Map(); for (const i of items) { if (!byT.has(i.ticket_id)) byT.set(i.ticket_id, []); byT.get(i.ticket_id).push(i); }
@@ -65,8 +66,8 @@ export async function backup() {
       rows: [...tickets].sort(tsort).map(t => { const L = byT.get(t.id) || [];
         return [tr(t.opened_at), tr(t.closed_at), t.status === 'closed' ? 'Kapalı' : 'Açık', t.customer_name, t.phone, evet(t.consent), sn(t.staff_id), L.map(i => i.service_name).join(', '),
           L.reduce((a, i) => a + (i.list_price || 0), 0), L.reduce((a, i) => a + (i.price || 0), 0), t.pay || '', t.edited_at ? tr(t.edited_at) : '', t.id]; }) },
-    { name: 'Adisyon kalemleri', head: ['Adisyon kayıt no', 'Hizmet', 'Liste fiyatı', 'Alınan fiyat'],
-      rows: items.map(i => [i.ticket_id, i.service_name, i.list_price, i.price]) },
+    { name: 'Adisyon kalemleri', head: ['Adisyon kayıt no', 'Hizmet / ürün', 'Tür', 'Liste fiyatı', 'Alınan fiyat'],
+      rows: items.map(i => [i.ticket_id, i.service_name, i.product_id ? 'Ürün' : 'Hizmet', i.list_price, i.price]) },
     { name: 'Randevular', head: ['Gün', 'Saat', 'Müşteri', 'Telefon', 'Hizmet', 'Berber', 'Süre (dk)', 'Durum', 'Mesaj izni', 'Oluşturulma', 'Kayıt no'],
       rows: [...appts].sort((a, b) => (a.day + a.at < b.day + b.at ? 1 : -1)).map(a => [gun(a.day), (a.at || '').slice(0, 5), a.customer_name, a.phone, a.service_name, sn(a.staff_id), a.duration,
         { approved: 'Onaylı', pending: 'Onay bekliyor', cancelled: 'İptal', rejected: 'Reddedildi', noshow: 'Gelmedi' }[a.status] || a.status, evet(a.consent), tr(a.created_at), a.id]) },
@@ -84,6 +85,8 @@ export async function backup() {
       rows: [...closings].reverse().map(c => [gun(c.day), tr(c.closed_at), c.totals?.total, c.totals?.cash, c.totals?.card, c.totals?.exp_total, c.totals?.cash_net]) },
     { name: 'Hizmetler', head: ['Hizmet', 'Fiyat', 'En fazla', 'Süre (dk)', 'Aktif'],
       rows: services.map(s => [s.name, s.price, s.price_max, s.duration, evet(s.active)]) },
+    { name: 'Ürünler', head: ['Ürün', 'Satış fiyatı', 'Alış fiyatı', 'Stok', 'Aktif'],
+      rows: prods.map(p => [p.name, p.price, p.cost, p.stock, evet(p.active)]) },
     { name: 'Çalışanlar', head: ['Ad', 'Unvan', 'E-posta', 'Aktif'],
       rows: staff.map(s => [s.name, s.title, s.email, evet(s.active)]) },
   ];

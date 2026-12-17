@@ -1791,3 +1791,336 @@ insert into public.expense_categories(name, sort)
 insert into public.expense_categories(name, sort)
   select distinct category, 100 from public.expenses where length(trim(category)) between 1 and 40
   on conflict do nothing;
+
+-- ============================================================
+-- ÜRÜN SATIŞI: adisyona ürün eklenir; berberin (hizmet) cirosundan ayrı tutulur,
+-- salon toplamında görünür. Stok adisyon kapanınca düşer.
+-- ============================================================
+create table if not exists public.products (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (length(trim(name)) between 1 and 60),
+  price int not null default 0 check (price >= 0),
+  cost int check (cost is null or cost >= 0),
+  stock int not null default 0,
+  active boolean not null default true,
+  sort int not null default 0,
+  created_at timestamptz not null default now()
+);
+alter table public.products enable row level security;
+drop policy if exists prod_read on public.products;
+create policy prod_read on public.products for select to authenticated using (is_admin() or my_staff_id() is not null);
+drop policy if exists prod_admin on public.products;
+create policy prod_admin on public.products for all to authenticated using (is_admin()) with check (is_admin());
+revoke all on public.products from anon;
+grant select, insert, update, delete on public.products to authenticated;
+-- Alış fiyatı yalnızca yönetim: personel sütunu okuyamaz
+revoke select on public.products from authenticated;
+grant select (id, name, price, stock, active, sort, created_at) on public.products to authenticated;
+
+alter table public.ticket_items add column if not exists product_id uuid references public.products(id);
+create index if not exists ticket_items_product on public.ticket_items(product_id) where product_id is not null;
+
+-- Yönetim alış fiyatını da okuyabilsin (sütun izni personelden ayrı)
+create or replace function public.product_list() returns setof public.products
+language sql stable security definer set search_path = public as $$
+  select * from products where is_admin() order by sort, name;
+$$;
+revoke execute on function public.product_list() from public, anon;
+grant execute on function public.product_list() to authenticated;
+
+-- Adisyon aç: hizmet ve/veya ürün. Yalnızca ürün varsa müşteri adı boş olabilir ("Ürün satışı").
+create or replace function public.open_ticket(p_name text, p_phone text, p_consent boolean, p_items jsonb, p_appointment uuid default null, p_staff uuid default null)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare sid uuid; tid uuid; x jsonb; sv services; pd products; pr int; ap uuid := p_appointment; nm text := trim(coalesce(p_name, ''));
+begin
+  if p_staff is not null and is_admin() then
+    select id into sid from staff where id = p_staff and active;
+    if sid is null then raise exception 'Berber bulunamadı'; end if;
+  else
+    sid := my_staff_id();
+  end if;
+  if sid is null then raise exception 'Çalışan hesabı bulunamadı'; end if;
+  if jsonb_array_length(coalesce(p_items, '[]'::jsonb)) = 0 then raise exception 'En az bir hizmet veya ürün seçin'; end if;
+  if nm = '' then
+    if exists (select 1 from jsonb_array_elements(p_items) e where e->>'product_id' is null) then raise exception 'Müşteri adı gerekli'; end if;
+    nm := 'Ürün satışı';
+  end if;
+  if ap is not null and exists (select 1 from tickets where appointment_id = ap) then
+    raise exception 'Bu randevunun adisyonu zaten açılmış'; end if;
+  if ap is null and phone_key(p_phone) is not null then
+    select a.id into ap from appointments a
+      where a.staff_id = sid and a.day = salon_today() and a.status = 'approved'
+        and phone_key(a.phone) = phone_key(p_phone)
+        and not exists (select 1 from tickets t where t.appointment_id = a.id)
+      order by abs(extract(epoch from (a.at - (now() at time zone 'Europe/Istanbul')::time)))
+      limit 1;
+  end if;
+  insert into tickets(staff_id, appointment_id, customer_name, phone, consent)
+    values (sid, ap, nm, trim(coalesce(p_phone, '')), coalesce(p_consent, false))
+    returning id into tid;
+  for x in select * from jsonb_array_elements(p_items) loop
+    if x->>'product_id' is not null then
+      select * into pd from products where id = (x->>'product_id')::uuid and active;
+      if not found then raise exception 'Ürün bulunamadı'; end if;
+      pr := case when is_admin() then greatest(0, coalesce((x->>'price')::int, pd.price)) else pd.price end;
+      insert into ticket_items(ticket_id, service_name, list_price, price, product_id) values (tid, pd.name, pd.price, pr, pd.id);
+    else
+      select * into sv from services where id = (x->>'service_id')::uuid;
+      if not found then raise exception 'Hizmet bulunamadı'; end if;
+      pr := coalesce((x->>'price')::int, sv.price);
+      if sv.price_max is null then pr := sv.price;
+      elsif pr < sv.price or pr > sv.price_max then raise exception '% fiyatı aralık dışında', sv.name; end if;
+      insert into ticket_items(ticket_id, service_name, list_price, price) values (tid, sv.name, pr, pr);
+    end if;
+  end loop;
+  return tid;
+end $$;
+
+-- Açık adisyona ürün ekle / çıkar (yönetim veya adisyonun berberi)
+create or replace function public.add_ticket_product(p_ticket uuid, p_product uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare t tickets; pd products; iid uuid;
+begin
+  select * into t from tickets where id = p_ticket for update;
+  if not found or t.status <> 'open' then raise exception 'Açık adisyon bulunamadı'; end if;
+  if not (is_admin() or t.staff_id = my_staff_id()) then raise exception 'Yetki yok'; end if;
+  select * into pd from products where id = p_product and active;
+  if not found then raise exception 'Ürün bulunamadı'; end if;
+  insert into ticket_items(ticket_id, service_name, list_price, price, product_id) values (t.id, pd.name, pd.price, pd.price, pd.id) returning id into iid;
+  return iid;
+end $$;
+create or replace function public.remove_ticket_product(p_item uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare t tickets; tid uuid;
+begin
+  select ticket_id into tid from ticket_items where id = p_item and product_id is not null;
+  if tid is null then raise exception 'Ürün kalemi bulunamadı'; end if;
+  select * into t from tickets where id = tid for update;
+  if t.status <> 'open' then raise exception 'Kapanmış adisyondan ürün çıkarılamaz'; end if;
+  if not (is_admin() or t.staff_id = my_staff_id()) then raise exception 'Yetki yok'; end if;
+  if (select count(*) from ticket_items where ticket_id = tid) <= 1 then raise exception 'Adisyonda başka kalem yok; adisyonu silin'; end if;
+  delete from ticket_items where id = p_item;
+end $$;
+revoke execute on function public.add_ticket_product(uuid, uuid), public.remove_ticket_product(uuid) from public, anon;
+grant execute on function public.add_ticket_product(uuid, uuid), public.remove_ticket_product(uuid) to authenticated;
+
+-- Stok: adisyon kapanınca düşer; kapalı adisyon silinirse geri eklenir
+create or replace function private.ticket_stock() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'closed' and old.status is distinct from 'closed' then
+    update products p set stock = p.stock - c.n
+      from (select product_id, count(*)::int n from ticket_items where ticket_id = new.id and product_id is not null group by 1) c
+     where p.id = c.product_id;
+  end if;
+  return new;
+end $$;
+drop trigger if exists ticket_stock on public.tickets;
+create trigger ticket_stock after update of status on public.tickets for each row execute function private.ticket_stock();
+
+create or replace function public.delete_ticket(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare t tickets;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  select * into t from tickets where id = p_id for update;
+  if not found then raise exception 'Adisyon bulunamadı'; end if;
+  if t.status = 'closed' and day_closed((t.closed_at at time zone 'Europe/Istanbul')::date) then
+    raise exception 'Bu adisyonun günü kapatıldı; silmek için önce o günü yeniden açın'; end if;
+  if t.status = 'closed' then
+    update products p set stock = p.stock + c.n
+      from (select product_id, count(*)::int n from ticket_items where ticket_id = p_id and product_id is not null group by 1) c
+     where p.id = c.product_id;
+  end if;
+  delete from ticket_items where ticket_id = p_id;
+  delete from tickets where id = p_id;
+end $$;
+
+-- Ciro olayları: urun = olayın ürün kısmı (tahsilatta adisyondaki ürün oranıyla)
+drop function if exists private.revenue_events(date, date);
+create function private.revenue_events(p_from date, p_to date)
+returns table(day date, staff_id uuid, ticket_id uuid, amount int, list_amount int, pay text, kind text, urun int)
+language sql stable security definer set search_path = public as $$
+  select (t.closed_at at time zone 'Europe/Istanbul')::date, t.staff_id, t.id,
+         coalesce(sum(i.price), 0)::int, coalesce(sum(i.list_price), 0)::int, t.pay,
+         case when t.pay = 'Borç' then 'borc' else 'adisyon' end,
+         coalesce(sum(i.price) filter (where i.product_id is not null), 0)::int
+    from tickets t join ticket_items i on i.ticket_id = t.id
+   where t.status = 'closed' and (t.closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to
+   group by t.id
+  union all
+  select (a.paid_at at time zone 'Europe/Istanbul')::date, a.staff_id, a.ticket_id, a.amount, a.amount, a.pay, 'tahsilat',
+         coalesce(round(a.amount::numeric * s.u / nullif(s.tot, 0)), 0)::int
+    from private.debt_alloc() a
+    left join (select i.ticket_id, sum(i.price) tot, coalesce(sum(i.price) filter (where i.product_id is not null), 0) u
+                 from ticket_items i group by i.ticket_id) s on s.ticket_id = a.ticket_id
+   where (a.paid_at at time zone 'Europe/Istanbul')::date between p_from and p_to
+$$;
+revoke all on function private.revenue_events(date, date) from public, anon, authenticated;
+
+-- Ciro sekmesi: total = salon (hizmet + ürün), urun = ürün kısmı; berber cirosu = total - urun
+drop function if exists public.revenue_report(timestamptz, timestamptz);
+create or replace function public.revenue_report(p_from timestamptz, p_to timestamptz default now() + interval '1 day')
+returns table(staff_id uuid, tickets int, total int, card int, havale int, list_total int, debt int, urun int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    with s as (select i.ticket_id, sum(i.price) tot, coalesce(sum(i.price) filter (where i.product_id is not null), 0) u from ticket_items i group by i.ticket_id),
+    e as (
+      select t.staff_id s, t.id tk, i.price p, t.pay py, case when t.pay = 'Borç' then 0 else i.list_price end l, t.pay = 'Borç' b,
+             case when i.product_id is not null and t.pay <> 'Borç' then i.price else 0 end u
+        from tickets t join ticket_items i on i.ticket_id = t.id
+       where t.status = 'closed' and t.closed_at >= p_from and t.closed_at < p_to
+      union all
+      select a.staff_id, null, a.amount, a.pay, a.amount, false, coalesce(round(a.amount::numeric * s.u / nullif(s.tot, 0)), 0)::int
+        from private.debt_alloc() a left join s on s.ticket_id = a.ticket_id where a.paid_at >= p_from and a.paid_at < p_to
+    )
+    select e.s, count(distinct e.tk)::int,
+      coalesce(sum(e.p) filter (where not e.b), 0)::int,
+      coalesce(sum(e.p) filter (where e.py = 'Kart'), 0)::int,
+      coalesce(sum(e.p) filter (where e.py = 'Havale'), 0)::int,
+      coalesce(sum(e.l), 0)::int, coalesce(sum(e.p) filter (where e.b), 0)::int,
+      coalesce(sum(e.u), 0)::int
+    from e group by e.s;
+end $$;
+revoke execute on function public.revenue_report(timestamptz, timestamptz) from public, anon;
+grant execute on function public.revenue_report(timestamptz, timestamptz) to authenticated;
+
+-- Dönem raporu: total = salon (hizmet + ürün); urun ayrı; staff[].total = berberin hizmet cirosu, staff[].urun = sattığı ürün
+create or replace function public.period_report(p_from date, p_to date) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare r jsonb; ev jsonb; st jsonb; ex jsonb; cats jsonb; av jsonb; open_n int; debt_open int; n_tk int;
+  cash int; card int; hav int; total int; debt_in int; exp_cash int; adv_cash int;
+begin
+  if not (is_admin() or coalesce(auth.role(), '') = 'service_role') then raise exception 'Yetki yok'; end if;
+  select jsonb_build_object(
+      'cash', coalesce(sum(amount) filter (where kind <> 'borc' and pay = 'Nakit'), 0),
+      'card', coalesce(sum(amount) filter (where kind <> 'borc' and pay = 'Kart'), 0),
+      'havale', coalesce(sum(amount) filter (where kind <> 'borc' and pay = 'Havale'), 0),
+      'urun', coalesce(sum(urun) filter (where kind <> 'borc'), 0),
+      'debt', coalesce(sum(amount) filter (where kind = 'borc'), 0),
+      'debt_in', coalesce(sum(amount) filter (where kind = 'tahsilat'), 0),
+      'list_total', coalesce(sum(list_amount) filter (where kind <> 'borc'), 0))
+    into ev from private.revenue_events(p_from, p_to);
+  debt_in := (ev->>'debt_in')::int;
+  select count(*) into n_tk from tickets where status = 'closed' and (closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to;
+  select coalesce(jsonb_agg(x order by x.total desc, x.name), '[]') into st from (
+    select s.id, s.name,
+           coalesce(e.total, 0)::int total, coalesce(e.n, 0)::int tickets, coalesce(e.card, 0)::int card, coalesce(e.hav, 0)::int havale,
+           coalesce(e.urun, 0)::int urun,
+           (select coalesce(sum(a.amount), 0)::int from advances a where a.staff_id = s.id and a.day between p_from and p_to) adv
+    from staff s
+    left join (select v.staff_id, count(distinct v.ticket_id) filter (where v.kind <> 'tahsilat') n,
+                      sum(v.amount - v.urun) filter (where v.kind <> 'borc') total,
+                      sum(v.urun) filter (where v.kind <> 'borc') urun,
+                      sum(v.amount) filter (where v.kind <> 'borc' and v.pay = 'Kart') card,
+                      sum(v.amount) filter (where v.kind <> 'borc' and v.pay = 'Havale') hav
+                 from private.revenue_events(p_from, p_to) v group by v.staff_id) e on e.staff_id = s.id
+    where s.active or e.n > 0 or e.total > 0 or e.urun > 0) x;
+  select jsonb_build_object('total', coalesce(sum(amount), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0),
+                            'havale', coalesce(sum(amount) filter (where pay = 'Havale'), 0), 'cash', coalesce(sum(amount) filter (where pay = 'Nakit'), 0))
+    into ex from expenses where day between p_from and p_to;
+  select jsonb_build_object('total', coalesce(sum(amount), 0), 'card', coalesce(sum(amount) filter (where pay = 'Kart'), 0),
+                            'havale', coalesce(sum(amount) filter (where pay = 'Havale'), 0), 'cash', coalesce(sum(amount) filter (where pay = 'Nakit'), 0))
+    into av from advances where day between p_from and p_to;
+  select coalesce(jsonb_agg(jsonb_build_object('category', category, 'total', tot) order by tot desc), '[]') into cats
+    from (select category, sum(amount)::int tot from expenses where day between p_from and p_to group by category) c;
+  select count(*) into open_n from tickets where status = 'open';
+  select coalesce(sum(debt), 0)::int into debt_open from private.debt_balances();
+  cash := (ev->>'cash')::int; card := (ev->>'card')::int; hav := (ev->>'havale')::int;
+  total := cash + card + hav;
+  exp_cash := (ex->>'cash')::int; adv_cash := (av->>'cash')::int;
+  r := jsonb_build_object('from', p_from, 'to', p_to,
+    'total', total, 'card', card, 'cash', cash, 'havale', hav, 'urun', (ev->>'urun')::int, 'hizmet', total - (ev->>'urun')::int,
+    'debt', (ev->>'debt')::int, 'debt_in', debt_in, 'debt_open', debt_open,
+    'list_total', (ev->>'list_total')::int, 'tickets', n_tk, 'staff', st,
+    'exp_total', (ex->>'total')::int, 'exp_card', (ex->>'card')::int, 'exp_havale', (ex->>'havale')::int, 'exp_cash', exp_cash,
+    'exp_by_cat', cats,
+    'adv_total', (av->>'total')::int, 'adv_card', (av->>'card')::int, 'adv_havale', (av->>'havale')::int, 'adv_cash', adv_cash,
+    'net', total - (ex->>'total')::int - (av->>'total')::int,
+    'cash_net', cash - exp_cash - adv_cash,
+    'open_tickets', open_n);
+  return r;
+end $$;
+
+-- Günlük döküm: total = hizmet + ürün, urun ayrı
+drop function if exists public.daily_report(date, date);
+create function public.daily_report(p_from date, p_to date)
+returns table(day date, staff_id uuid, total int, cash int, card int, havale int, tickets int, debt int, urun int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_to - p_from > 400 then raise exception 'Aralık çok uzun'; end if;
+  return query
+    select v.day, v.staff_id,
+      coalesce(sum(v.amount) filter (where v.kind <> 'borc'), 0)::int,
+      coalesce(sum(v.amount) filter (where v.kind <> 'borc' and v.pay = 'Nakit'), 0)::int,
+      coalesce(sum(v.amount) filter (where v.kind <> 'borc' and v.pay = 'Kart'), 0)::int,
+      coalesce(sum(v.amount) filter (where v.kind <> 'borc' and v.pay = 'Havale'), 0)::int,
+      count(distinct v.ticket_id) filter (where v.kind <> 'tahsilat')::int,
+      coalesce(sum(v.amount) filter (where v.kind = 'borc'), 0)::int,
+      coalesce(sum(v.urun) filter (where v.kind <> 'borc'), 0)::int
+    from private.revenue_events(p_from, p_to) v
+    group by v.day, v.staff_id;
+end $$;
+revoke execute on function public.daily_report(date, date) from public, anon;
+grant execute on function public.daily_report(date, date) to authenticated;
+
+-- Haftalık ödeme: ciro = yalnızca hizmet (ürün satışı hakedişe girmez)
+create or replace function public.week_pay(p_monday date)
+returns table(staff_id uuid, name text, ciro int, adv int, weekly_wage int, share_pct numeric, earned int, payable int,
+              paid_id uuid, paid_amount int, paid_pay text, paid_at timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+declare m date := date_trunc('week', p_monday)::date;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    with c as (select v.staff_id s, sum(v.amount - v.urun) filter (where v.kind <> 'borc') tot from private.revenue_events(m, m + 6) v group by v.staff_id),
+         a as (select x.staff_id s, sum(x.amount) tot from advances x where x.day between m and m + 6 group by x.staff_id)
+    select st.id, st.name, coalesce(c.tot, 0)::int, coalesce(a.tot, 0)::int, ps.weekly_wage, ps.share_pct,
+      case when ps.weekly_wage is null and ps.share_pct is null then null
+           else (coalesce(ps.weekly_wage, 0) + round(coalesce(c.tot, 0) * coalesce(ps.share_pct, 0) / 100))::int end,
+      case when ps.weekly_wage is null and ps.share_pct is null then null
+           else (coalesce(ps.weekly_wage, 0) + round(coalesce(c.tot, 0) * coalesce(ps.share_pct, 0) / 100) - coalesce(a.tot, 0))::int end,
+      p.id, p.amount, p.pay, p.created_at
+    from staff st
+    left join c on c.s = st.id left join a on a.s = st.id
+    left join staff_pay_settings ps on ps.staff_id = st.id
+    left join staff_payments p on p.staff_id = st.id and p.week = m
+    where st.active or c.tot > 0 or a.tot > 0 or p.id is not null
+    order by st.sort, st.name;
+end $$;
+
+
+-- Personel: tahsil edilen borçların hizmet ve ürün kısmı
+drop function if exists public.my_collections(timestamptz);
+create function public.my_collections(p_from timestamptz)
+returns table(paid_at timestamptz, amount int, urun int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if my_staff_id() is null then raise exception 'Yetki yok'; end if;
+  return query select a.paid_at, a.amount, coalesce(round(a.amount::numeric * s.u / nullif(s.tot, 0)), 0)::int
+    from private.debt_alloc() a
+    left join (select i.ticket_id, sum(i.price) tot, coalesce(sum(i.price) filter (where i.product_id is not null), 0) u
+                 from ticket_items i group by i.ticket_id) s on s.ticket_id = a.ticket_id
+   where a.staff_id = my_staff_id() and a.paid_at >= p_from;
+end $$;
+revoke execute on function public.my_collections(timestamptz) from public, anon;
+grant execute on function public.my_collections(timestamptz) to authenticated;
+
+-- Ürün satış raporu (kapanış gününe göre; borca yazılanlar dahil, adet ve tutar)
+create or replace function public.product_report(p_from date, p_to date)
+returns table(product_id uuid, name text, qty int, total int, cost int, stock int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    select p.id, p.name, count(*)::int, coalesce(sum(i.price), 0)::int,
+           case when p.cost is null then null else (count(*) * p.cost)::int end, p.stock
+      from ticket_items i join tickets t on t.id = i.ticket_id join products p on p.id = i.product_id
+     where t.status = 'closed' and (t.closed_at at time zone 'Europe/Istanbul')::date between p_from and p_to
+     group by p.id order by 4 desc;
+end $$;
+revoke execute on function public.product_report(date, date) from public, anon;
+grant execute on function public.product_report(date, date) to authenticated;

@@ -48,7 +48,7 @@ const shared = () => { const sh = { ns: must(sb.rpc('noshow_counts')), debt: mus
 async function load(sh = shared()) {
   const today = ds(new Date());
   const mid = new Date(); mid.setHours(0, 0, 0, 0);
-  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay, dkAdv] = await Promise.all([
+  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay, dkAdv, prods, prep] = await Promise.all([
     must(sb.from('settings').select('*').eq('id', 1).single()),
     must(sb.from('services').select('*').eq('active', true).order('sort')),
     must(sb.from('staff').select('*').order('sort')),
@@ -72,7 +72,10 @@ async function load(sh = shared()) {
     must(sb.rpc('daily_report', { p_from: dkRange(dkR)[0], p_to: dkRange(dkR)[1] })).catch(() => null),
     must(sb.rpc('week_pay', { p_monday: wk })).catch(() => null),
     must(sb.from('advances').select('staff_id,amount').gte('day', dkRange(dkR)[0]).lte('day', dkRange(dkR)[1])).catch(() => []),
+    must(sb.rpc('product_list')).catch(() => []),
+    must(sb.rpc('product_report', period === 'ozel' && RG.pr ? { p_from: RG.pr[0], p_to: RG.pr[1] } : { p_from: ds(since(period)), p_to: today })).catch(() => []),
   ]);
+  D.products = prods.filter(x => x.active); D.prep = prep;
   D.daily = daily; D.wpay = wpay; D.dkAdv = dkAdv;
   D.adv = adv;
   D.cats = catRows.map(x => x.name);
@@ -183,19 +186,24 @@ async function forgetCustomer() {
 function renderTk() {
   const act = D.staff.filter(x => x.active), cur = $('tB').value;
   $('tB').innerHTML = '<option value="">Berber seçin</option>' + act.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
-  picked = picked.filter(x => D.services.some(v => v.id === x.id));
+  picked = picked.filter(x => x.pid ? D.products.some(v => v.id === x.pid) : D.services.some(v => v.id === x.id));
+  $('tPickPW').hidden = !D.products.length;
+  $('tPickP').innerHTML = D.products.map(v => `<button type="button" class="chip sv2" data-tpp="${v.id}" aria-pressed="${picked.some(x => x.pid === v.id)}"><span>🛍 ${esc(v.name)}</span><small>${tl(v.price)}${v.stock < 3 ? ` · stok ${v.stock}` : ''}</small></button>`).join('');
   $('tPick').innerHTML = D.services.map(v => `<button type="button" class="chip sv2" data-ts="${v.id}" aria-pressed="${picked.some(x => x.id === v.id)}"><span>${esc(v.name)}</span><small>${pr(v)}</small></button>`).join('');
   renderTkPrices();
 }
 function renderTkPrices() {
   const svc = id => D.services.find(v => v.id === id) || {};
   if (!$('tPr').contains(document.activeElement)) {
-    $('tPr').innerHTML = picked.filter(x => svc(x.id).price_max).map(x => {
+    $('tPr').innerHTML = picked.filter(x => !x.pid && svc(x.id).price_max).map(x => {
       const v = svc(x.id);
       return `<label for="tp-${v.id}">${esc(v.name)} fiyatı (${pr(v)})</label><input id="tp-${v.id}" type="text" inputmode="numeric" value="${x.p}" data-tp="${v.id}">`;
+    }).join('') + picked.filter(x => x.pid).map(x => {
+      const v = D.products.find(y => y.id === x.pid);
+      return `<div class="set pq"><span>🛍 ${esc(v.name)}</span><label class="sr" for="tq-${v.id}">Adet</label><input id="tq-${v.id}" type="number" min="1" max="20" value="${x.q}" data-tq="${v.id}" aria-label="${esc(v.name)} adet"><input type="text" inputmode="numeric" value="${x.p}" data-tpu="${v.id}" aria-label="${esc(v.name)} birim fiyatı"><span class="note">₺/adet</span></div>`;
     }).join('');
   }
-  $('tTot').textContent = tl(picked.reduce((a, x) => a + x.p, 0));
+  $('tTot').textContent = tl(picked.reduce((a, x) => a + x.p * (x.q || 1), 0));
 }
 
 function render() {
@@ -221,7 +229,7 @@ function render() {
   }).join('') : '<p class="empty">Bekleyen randevu talebi yok.</p>';
 
   if (!$('allOpen').contains(document.activeElement)) {
-    $('allOpen').innerHTML = D.open.length ? D.open.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">${esc(stName(t.staff_id))} · ${fmtT(t.opened_at)}</span></header>${t.consent ? '' : '<p class="note" style="margin:6px 0 0">Mesaj izni yok</p>'}<div class="items">${t.ticket_items.map(i => `<label class="it" for="ip-${i.id}"><span>${esc(i.service_name)}${i.price !== i.list_price ? `<small>Liste fiyatı ${tl(i.list_price)}</small>` : ''}</span><input type="text" inputmode="numeric" id="ip-${i.id}" data-tid="${t.id}" data-iid="${i.id}" value="${i.price}" aria-label="${esc(i.service_name)} ücreti"></label>`).join('')}</div><div class="tot" style="margin:0 0 10px"><span>Toplam</span><span class="price" id="tt-${t.id}">${tl(sum(t))}</span></div><p class="note" style="margin:0 0 6px">Adisyonu kapat — ödeme şekli:</p><div class="paybar"><button class="btn sm" data-close="${t.id}" data-pay="Nakit">Kapat · Nakit</button><button class="btn sm" data-close="${t.id}" data-pay="Kart">Kapat · Kart</button><button class="btn sm" data-close="${t.id}" data-pay="Havale">Kapat · Havale</button><button class="btn sm borc" data-close="${t.id}" data-pay="Borç" title="Müşteri sonra ödeyecek">Borç yaz</button></div><button class="linkdel" data-deltk="${t.id}">Yanlış açıldı, sil</button></div>`).join('') : '<p class="empty">Açık adisyon yok.</p>';
+    $('allOpen').innerHTML = D.open.length ? D.open.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">${esc(stName(t.staff_id))} · ${fmtT(t.opened_at)}</span></header>${t.consent ? '' : '<p class="note" style="margin:6px 0 0">Mesaj izni yok</p>'}<div class="items">${t.ticket_items.map(i => `<label class="it${i.product_id ? ' pr' : ''}" for="ip-${i.id}"><span>${i.product_id ? '🛍 ' : ''}${esc(i.service_name)}${i.price !== i.list_price ? `<small>Liste fiyatı ${tl(i.list_price)}</small>` : ''}</span><input type="text" inputmode="numeric" id="ip-${i.id}" data-tid="${t.id}" data-iid="${i.id}" value="${i.price}" aria-label="${esc(i.service_name)} ücreti">${i.product_id && t.ticket_items.length > 1 ? `<button class="x" type="button" data-rmpr="${i.id}" aria-label="${esc(i.service_name)} ürününü çıkar">✕</button>` : ''}</label>`).join('')}</div>${D.products.length ? `<select class="addpr" data-addpr="${t.id}" aria-label="Adisyona ürün ekle"><option value="">🛍 + Ürün ekle…</option>${D.products.map(v => `<option value="${v.id}">${esc(v.name)} · ${tl(v.price)}</option>`).join('')}</select>` : ''}<div class="tot" style="margin:0 0 10px"><span>Toplam</span><span class="price" id="tt-${t.id}">${tl(sum(t))}</span></div><p class="note" style="margin:0 0 6px">Adisyonu kapat — ödeme şekli:</p><div class="paybar"><button class="btn sm" data-close="${t.id}" data-pay="Nakit">Kapat · Nakit</button><button class="btn sm" data-close="${t.id}" data-pay="Kart">Kapat · Kart</button><button class="btn sm" data-close="${t.id}" data-pay="Havale">Kapat · Havale</button><button class="btn sm borc" data-close="${t.id}" data-pay="Borç" title="Müşteri sonra ödeyecek">Borç yaz</button></div><button class="linkdel" data-deltk="${t.id}">Yanlış açıldı, sil</button></div>`).join('') : '<p class="empty">Açık adisyon yok.</p>';
     renderTk();
   }
 
@@ -229,14 +237,15 @@ function render() {
   $('period').innerHTML = P.map(([k, l]) => `<button class="chip" data-p="${k}" aria-pressed="${period === k}">${l}</button>`).join('');
   showRng('pr', period === 'ozel');
   const total = D.report.reduce((a, r) => a + r.total, 0), count = D.report.reduce((a, r) => a + r.tickets, 0);
+  const urun = D.report.reduce((a, r) => a + (r.urun || 0), 0);
   const card = D.report.reduce((a, r) => a + r.card, 0), hav = D.report.reduce((a, r) => a + (r.havale || 0), 0), debt = D.report.reduce((a, r) => a + (r.debt || 0), 0), list = D.report.reduce((a, r) => a + r.list_total, 0);
-  $('salonKpi').innerHTML = `<div class="kpi"><span>Salon cirosu${period === 'ozel' && RG.pr ? ` · ${esc(trK(RG.pr[0]))} – ${esc(trK(RG.pr[1]))}` : ''}</span><b>${tl(total)}</b>${list > total ? `<span>İndirim ${tl(list - total)}</span>` : ''}</div><div class="kpi"><span>Adisyon</span><b>${count}</b></div><div class="kpi"><span>Ortalama adisyon</span><b>${tl(count ? total / count : 0)}</b></div><div class="kpi"><span>Nakit</span><b>${tl(total - card - hav)}</b></div><div class="kpi"><span>Kart</span><b>${tl(card)}</b></div>${hav ? `<div class="kpi"><span>Havale / EFT</span><b>${tl(hav)}</b><span>hesaba geldi</span></div>` : ''}${debt ? `<div class="kpi"><span>Borç yazılan</span><b class="down">${tl(debt)}</b><span>ciroda değil; tahsil edilince girer</span></div>` : ''}`;
+  $('salonKpi').innerHTML = `<div class="kpi"><span>Salon cirosu${period === 'ozel' && RG.pr ? ` · ${esc(trK(RG.pr[0]))} – ${esc(trK(RG.pr[1]))}` : ''}</span><b>${tl(total)}</b>${list > total ? `<span>İndirim ${tl(list - total)}</span>` : ''}</div>${urun ? `<div class="kpi"><span>Hizmet</span><b>${tl(total - urun)}</b></div><div class="kpi"><span>🛍 Ürün satışı</span><b>${tl(urun)}</b><span>berber cirosuna girmez</span></div>` : ''}<div class="kpi"><span>Adisyon</span><b>${count}</b></div><div class="kpi"><span>Ortalama adisyon</span><b>${tl(count ? total / count : 0)}</b></div><div class="kpi"><span>Nakit</span><b>${tl(total - card - hav)}</b></div><div class="kpi"><span>Kart</span><b>${tl(card)}</b></div>${hav ? `<div class="kpi"><span>Havale / EFT</span><b>${tl(hav)}</b><span>hesaba geldi</span></div>` : ''}${debt ? `<div class="kpi"><span>Borç yazılan</span><b class="down">${tl(debt)}</b><span>ciroda değil; tahsil edilince girer</span></div>` : ''}`;
   const per = D.staff.filter(s => s.active || D.report.some(r => r.staff_id === s.id)).map(s => {
     const r = D.report.find(x => x.staff_id === s.id) || { total: 0, tickets: 0 };
-    return { n: s.name + (s.active ? '' : ' (ayrıldı)'), v: r.total, k: r.tickets };
+    return { n: s.name + (s.active ? '' : ' (ayrıldı)'), v: r.total - (r.urun || 0), u: r.urun || 0, k: r.tickets };
   });
   const mx = Math.max(1, ...per.map(p => p.v));
-  $('bars').innerHTML = per.map(p => `<div class="r"><span><b>${esc(p.n)}</b><small>${p.k} adisyon</small></span><div class="tr"><div class="fl" style="width:${(p.v / mx * 100).toFixed(1)}%"></div></div><span class="v">${tl(p.v)}</span></div>`).join('') + `<p class="note">Salon toplamı: <b>${tl(total)}</b>. Her adisyon onu açan berberin cirosuna yazılır. Borç yazılan adisyon ciroya tahsil edildiği gün girer.</p>`;
+  $('bars').innerHTML = per.map(p => `<div class="r"><span><b>${esc(p.n)}</b><small>${p.k} adisyon${p.u ? ` · 🛍 ürün ${tl(p.u)}` : ''}</small></span><div class="tr"><div class="fl" style="width:${(p.v / mx * 100).toFixed(1)}%"></div></div><span class="v">${tl(p.v)}</span></div>`).join('') + `<p class="note">Salon toplamı: <b>${tl(total)}</b>${urun ? ` (hizmet ${tl(total - urun)} + ürün ${tl(urun)})` : ''}. Her adisyon onu açan berberin cirosuna yazılır; ürün satışı berber cirosuna girmez, ayrı gösterilir. Borç yazılan adisyon ciroya tahsil edildiği gün girer.</p>` + prodReport();
   $('closedTbl').innerHTML = '<tr><th>Zaman</th><th>Müşteri</th><th>Berber</th><th class="n">Tutar</th><th>Mesaj</th><th></th></tr>' + D.closed.map(t => {
     const lt = t.ticket_items.reduce((a, i) => a + i.list_price, 0);
     return `<tr><td style="white-space:nowrap">${fmtT(t.closed_at)}</td><td>${esc(t.customer_name)}${t.pay === 'Borç' ? '<span class="debt">Borç</span>' : ''}</td><td>${esc(stName(t.staff_id))}</td><td class="n">${tl(sum(t))}${lt !== sum(t) ? `<br><small class="note">liste ${tl(lt)}</small>` : ''}</td><td>${t.consent && t.phone ? `<a href="${esc(wa(t.phone, msgFor(t)))}" target="_blank" rel="noopener">Gönder</a>` : '<span class="note">İzin yok</span>'}</td><td><button class="btn sm ghost" style="color:var(--ink)" data-edtk="${t.id}">Düzelt</button>${t.edited_at ? '<br><span class="note">düzeltildi</span>' : ''}</td></tr>`;
@@ -258,7 +267,8 @@ const kisaT = s => pd(s).toLocaleDateString('tr-TR', { day: 'numeric', month: 'l
 function weekText(w) {
   return [`The Hair Lounge · Haftalık kapanış (${kisaT(w.from)} – ${kisaT(addD(w.from, 5))})`,
     `Salon cirosu: ${tl(w.total)} (nakit ${tl(w.cash)}, kart ${tl(w.card)}${w.havale ? `, havale ${tl(w.havale)}` : ''}) · ${w.tickets} adisyon`,
-    ...w.staff.filter(x => x.total > 0).map(x => `${ilk(x.name)}: ${tl(x.total)} (${x.tickets} adisyon)`),
+    ...(w.urun ? [`Hizmet: ${tl(w.total - w.urun)} · Ürün satışı: ${tl(w.urun)}`] : []),
+    ...w.staff.filter(x => x.total > 0 || x.urun > 0).map(x => `${ilk(x.name)}: ${tl(x.total)} (${x.tickets} adisyon)${x.urun ? ` + ürün ${tl(x.urun)}` : ''}`),
     `Gider: ${tl(w.exp_total)}${w.exp_by_cat.length ? ' (' + w.exp_by_cat.map(c => `${c.category} ${tl(c.total)}`).join(', ') + ')' : ''}`,
     ...(w.adv_total ? [`Avans: ${tl(w.adv_total)} (${w.staff.filter(x => x.adv > 0).map(x => `${ilk(x.name)} ${tl(x.adv)}`).join(', ')})`] : []),
     ...(w.debt || w.debt_in || w.debt_open ? [`Borç: bu hafta yazılan ${tl(w.debt)}, tahsil edilen ${tl(w.debt_in)}, toplam açık ${tl(w.debt_open)}`] : []),
@@ -285,16 +295,26 @@ function openEdit(t) {
     <p class="err" id="edErr"></p></div>`;
   $('tkEd').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
+// Ürün satış raporu (Ciro raporu dönemi) ve düşük stok uyarısı
+function prodReport() {
+  const L = D.prep || []; if (!L.length) return '';
+  const t = L.reduce((a, r) => a + r.total, 0), c = L.some(r => r.cost !== null) ? L.reduce((a, r) => a + (r.cost || 0), 0) : null;
+  return `<h4 style="margin-top:18px">🛍 Ürün satışları</h4><div class="scroll"><table><tr><th>Ürün</th><th class="n">Adet</th><th class="n">Tutar</th><th class="n">Kâr</th><th class="n">Stok</th></tr>` +
+    L.map(r => `<tr><td>${esc(r.name)}</td><td class="n">${r.qty}</td><td class="n">${tl(r.total)}</td><td class="n">${r.cost === null ? '<span class="note">—</span>' : tl(r.total - r.cost)}</td><td class="n${r.stock < 3 ? ' down' : ''}">${r.stock}</td></tr>`).join('') +
+    `<tr><td><b>Toplam</b></td><td class="n"><b>${L.reduce((a, r) => a + r.qty, 0)}</b></td><td class="n"><b>${tl(t)}</b></td><td class="n">${c === null ? '' : `<b>${tl(t - c)}</b>`}</td><td></td></tr></table></div><p class="note">Borca yazılan ürün satışları da adet olarak sayılır. Kâr, Ayarlar'daki alış fiyatı girilmiş ürünler için hesaplanır.</p>`;
+}
+const lowStock = () => { const L = (D.products || []).filter(p => p.stock < 3); return L.length ? `<p class="warn" style="margin:10px 0 0">🛍 Stok azaldı: ${L.map(p => `${esc(p.name)} (${p.stock})`).join(', ')}. Ayarlar > Ürünler'den stoğu güncelleyin.</p>` : ''; };
 // Günlük kasa: avans düşülmez (avans yalnızca haftalık kalandan düşer)
 const dayCash = r => r.cash_net + (r.adv_cash || 0);
 function renderKasa() {
   const r = D.dayRep, c = D.closing;
   $('dayBox').innerHTML = `<div class="dh"><div><h3>Bugün · ${esc(kisaT(D.today))}</h3><p class="note" style="margin:2px 0 0">${c ? `Gün kapatıldı (${esc(fmtT(c.closed_at))}). Bu güne adisyon ve gider eklenemez.` : 'Gün sonunda kasayı sayıp günü kapatın.'}</p></div>
     ${c ? `<button class="btn ghost sm" style="color:var(--ink)" data-reopen>Günü yeniden aç</button>` : `<button class="btn" data-closeday>Günü kapat</button>`}</div>
-    <div class="kpis" style="margin:14px 0 0"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon</span></div><div class="kpi"><span>Nakit</span><b>${tl(r.cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(r.card)}</b></div>${r.havale ? `<div class="kpi"><span>Havale</span><b>${tl(r.havale)}</b><span>kasada değil</span></div>` : ''}<div class="kpi"><span>Gider</span><b>${tl(r.exp_total)}</b></div><div class="kpi hi"><span>Kasada olması gereken nakit</span><b>${tl(dayCash(r))}</b></div></div>
+    <div class="kpis" style="margin:14px 0 0"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon${r.urun ? ` · hizmet ${tl(r.total - r.urun)} · 🛍 ürün ${tl(r.urun)}` : ''}</span></div><div class="kpi"><span>Nakit</span><b>${tl(r.cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(r.card)}</b></div>${r.havale ? `<div class="kpi"><span>Havale</span><b>${tl(r.havale)}</b><span>kasada değil</span></div>` : ''}<div class="kpi"><span>Gider</span><b>${tl(r.exp_total)}</b></div><div class="kpi hi"><span>Kasada olması gereken nakit</span><b>${tl(dayCash(r))}</b></div></div>
     ${r.adv_total ? `<p class="note" style="margin:10px 0 0">Bugün yazılan avans: <b>${tl(r.adv_total)}</b> — günlük kasadan düşülmez, haftalık kalandan düşer.</p>` : ''}
     ${r.debt || r.debt_in ? `<p class="note" style="margin:10px 0 0">Bugün borç yazılan: <b>${tl(r.debt)}</b> (ciroda ve kasada yok) · Bugün tahsil edilen borç: <b>${tl(r.debt_in)}</b> (ciroya ve kasaya girdi)</p>` : ''}
     ${(bkLast() ?? 99) >= 7 ? `<p class="note" style="margin:10px 0 0">💾 ${bkLast() === null ? 'Henüz yedek indirilmedi.' : `Son yedek ${bkLast()} gün önce.`} Ayarlar sekmesinden <b>Yedek indir</b>.</p>` : ''}
+    ${lowStock()}
     ${D.open.length && !c ? `<p class="warn" style="margin:12px 0 0">${D.open.length} açık adisyon var. Günü kapatmadan önce Randevular sekmesinden kapatın.</p>` : ''}`;
 
   const w = D.week, thisWk = wk === monday(new Date());
@@ -303,13 +323,13 @@ function renderKasa() {
   $('hafta').innerHTML = `<div class="dh"><h3>Haftalık kapanış</h3><div class="wnav"><button class="chip" data-wk="-1" aria-label="Önceki hafta">‹</button><span>${esc(kisaT(w.from))} – ${esc(kisaT(addD(w.from, 5)))}</span><button class="chip" data-wk="1" aria-label="Sonraki hafta" ${thisWk ? 'disabled' : ''}>›</button></div></div>
     <p class="note" style="margin:2px 0 12px">${thisWk ? 'Bu hafta, şu ana kadar. Rapor her Cumartesi 23:30\'da telefonunuza bildirim olarak gelir.' : 'Geçmiş hafta.'}</p>
     <div class="wsum">
-      <div><span>Salon cirosu</span><b>${tl(w.total)}</b><small>nakit ${tl(w.cash)} · kart ${tl(w.card)}${w.havale ? ` · havale ${tl(w.havale)}` : ''} · ${w.tickets} adisyon${pct !== null ? ` · geçen haftaya göre <b class="${pct >= 0 ? 'up' : 'down'}">${pct >= 0 ? '+' : ''}${pct}%</b>` : ''}</small></div>
+      <div><span>Salon cirosu</span><b>${tl(w.total)}</b><small>${w.urun ? `hizmet ${tl(w.total - w.urun)} · 🛍 ürün ${tl(w.urun)} · ` : ''}nakit ${tl(w.cash)} · kart ${tl(w.card)}${w.havale ? ` · havale ${tl(w.havale)}` : ''} · ${w.tickets} adisyon${pct !== null ? ` · geçen haftaya göre <b class="${pct >= 0 ? 'up' : 'down'}">${pct >= 0 ? '+' : ''}${pct}%</b>` : ''}</small></div>
       <div><span>Gider</span><b>${tl(w.exp_total)}</b><small>${w.exp_by_cat.map(c => `${esc(c.category)} ${tl(c.total)}`).join(' · ') || 'Gider girilmedi'}${w.adv_total ? ` · <b>Avans ${tl(w.adv_total)}</b>` : ''}</small></div>
       <div class="hi"><span>Kalan</span><b>${tl(w.net)}</b><small>Kasadaki nakit: ${tl(w.cash_net)}</small></div>
     </div>
     ${w.debt || w.debt_in || w.debt_open ? `<p class="note">Bu hafta borç yazılan ${tl(w.debt)} · tahsil edilen ${tl(w.debt_in)} · <b class="down">toplam açık borç ${tl(w.debt_open)}</b></p>` : ''}
-    <h4>Personel cirosu</h4>
-    <div class="bars">${w.staff.map(x => `<div class="r"><span><b>${esc(ilk(x.name))}</b><small>${x.tickets} adisyon</small></span><div class="tr"><div class="fl" style="width:${(x.total / mx * 100).toFixed(1)}%"></div></div><span class="v">${tl(x.total)}</span></div>`).join('')}</div>
+    <h4>Personel cirosu (hizmet)</h4>
+    <div class="bars">${w.staff.map(x => `<div class="r"><span><b>${esc(ilk(x.name))}</b><small>${x.tickets} adisyon${x.urun ? ` · 🛍 ürün ${tl(x.urun)}` : ''}</small></span><div class="tr"><div class="fl" style="width:${(x.total / mx * 100).toFixed(1)}%"></div></div><span class="v">${tl(x.total)}</span></div>`).join('')}</div>
     ${w.open_tickets && thisWk ? `<p class="warn">${w.open_tickets} açık adisyon var; kapatılınca ciroya eklenir.</p>` : ''}
     <a class="btn ghost sm" style="color:var(--ink);margin-top:8px" href="https://wa.me/?text=${encodeURIComponent(weekText(w))}" target="_blank" rel="noopener">Raporu WhatsApp'ta paylaş</a>`;
 
@@ -343,19 +363,21 @@ function renderDokum() {
   const cell = (d, sid) => R.filter(r => r.day === d && (!sid || r.staff_id === sid));
   const add = (rows, k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
   const gname = d => pd(d).toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short' });
-  const td = rows => { const t = add(rows, 'total'), n = add(rows, 'tickets'); return `<td class="n">${t || n ? `${tl(t)}<br><small class="note">${n} adisyon</small>` : '<span class="note">—</span>'}</td>`; };
+  const hz = rows => add(rows, 'total') - add(rows, 'urun');
+  const td = rows => { const t = hz(rows), u = add(rows, 'urun'), n = add(rows, 'tickets'); return `<td class="n">${t || n || u ? `${tl(t)}<br><small class="note">${n} adisyon</small>${u ? `<br><small class="note">🛍 ${tl(u)}</small>` : ''}` : '<span class="note">—</span>'}</td>`; };
   const salon = rows => {
     const t = add(rows, 'total'), h = add(rows, 'havale'), c = add(rows, 'card'), db = add(rows, 'debt');
-    return `<td class="n dk-s"><b>${tl(t)}</b>${t ? `<br><small class="note">${[['nakit', add(rows, 'cash')], ['kart', c], ['havale', h]].filter(x => x[1]).map(x => `${x[0]} ${tl(x[1])}`).join('<br>')}</small>` : ''}${db ? `<br><small class="down">+ borç ${tl(db)}</small>` : ''}</td>`;
+    return `<td class="n dk-s"><b>${tl(t)}</b>${t ? `<br><small class="note">${[['nakit', add(rows, 'cash')], ['kart', c], ['havale', h], ['🛍 ürün', add(rows, 'urun')]].filter(x => x[1]).map(x => `${x[0]} ${tl(x[1])}`).join('<br>')}</small>` : ''}${db ? `<br><small class="down">+ borç ${tl(db)}</small>` : ''}</td>`;
   };
-  const tot = add(R, 'total'), open = days.filter(d => cell(d).length).length;
+  const tot = add(R, 'total'), tu = add(R, 'urun'), open = days.filter(d => cell(d).length).length;
   const A = D.dkAdv || [], advOf = sid => A.filter(x => x.staff_id === sid).reduce((a, x) => a + x.amount, 0), av = A.reduce((a, x) => a + x.amount, 0);
   $('dkTbl').innerHTML = `<table class="dk"><tr><th>Gün</th><th class="n">Salon</th>${cols.map(s => `<th class="n">${esc(ilk(s.name))}</th>`).join('')}</tr>` +
     days.map(d => { const rows = cell(d); return `<tr${rows.length ? '' : ' class="dk-off"'}><td style="white-space:nowrap">${d === D.today ? '<b>Bugün</b>' : esc(gname(d))}</td>${salon(rows)}${cols.map(s => td(cell(d, s.id))).join('')}</tr>`; }).join('') +
-    `<tr class="dk-t"><th>Toplam ciro</th><th class="n">${tl(tot)}</th>${cols.map(s => `<th class="n">${tl(add(R.filter(r => r.staff_id === s.id), 'total'))}</th>`).join('')}</tr>` +
+    `<tr class="dk-t"><th>Toplam ciro</th><th class="n">${tl(tot)}</th>${cols.map(s => `<th class="n">${tl(hz(R.filter(r => r.staff_id === s.id)))}</th>`).join('')}</tr>` +
+    (tu ? `<tr><td>🛍 Ürün</td><td class="n">${tl(tu)}</td>${cols.map(s => { const v = add(R.filter(r => r.staff_id === s.id), 'urun'); return `<td class="n">${v ? tl(v) : '—'}</td>`; }).join('')}</tr>` : '') +
     (av ? `<tr><td>Avans</td><td class="n down">− ${tl(av)}</td>${cols.map(s => { const v = advOf(s.id); return `<td class="n${v ? ' down' : ''}">${v ? '− ' + tl(v) : '—'}</td>`; }).join('')}</tr>` +
-      `<tr class="dk-t"><th>Avans sonrası</th><th class="n">${tl(tot - av)}</th>${cols.map(s => `<th class="n">${tl(add(R.filter(r => r.staff_id === s.id), 'total') - advOf(s.id))}</th>`).join('')}</tr>` : '') + `</table>` +
-    `<p class="note" style="margin-top:8px">${dkR === 'ozel' ? esc(trK(from) + ' – ' + trK(to)) : esc(DKR.find(x => x[0] === dkR)[1])}: ${open} çalışılan gün · günlük ortalama ${tl(open ? tot / open : 0)}.</p>`;
+      `<tr class="dk-t"><th>Avans sonrası</th><th class="n">${tl(tot - av)}</th>${cols.map(s => `<th class="n">${tl(hz(R.filter(r => r.staff_id === s.id)) - advOf(s.id))}</th>`).join('')}</tr>` : '') + `</table>` +
+    `<p class="note" style="margin-top:8px">${dkR === 'ozel' ? esc(trK(from) + ' – ' + trK(to)) : esc(DKR.find(x => x[0] === dkR)[1])}: ${open} çalışılan gün · günlük ortalama ${tl(open ? tot / open : 0)}.${tu ? ' Çalışan sütunları hizmet cirosudur; ürün satışı salon toplamına dahil, çalışan cirosuna değil (🛍 satırı).' : ''}</p>`;
 }
 
 // Haftalık çalışan ödemesi: ciro, avans, (ayar varsa) hakediş, ödenecek; "Ödendi" gider olarak yazılır
@@ -477,6 +499,11 @@ function renderSettings() {
     ${D.services.map((s, i) => `<div class="set sv"><input data-sv="${s.id}:name" value="${esc(s.name)}" aria-label="Hizmet adı"><input type="text" inputmode="numeric" data-sv="${s.id}:price" value="${s.price}" aria-label="Fiyat"><input type="text" inputmode="numeric" data-sv="${s.id}:price_max" value="${s.price_max ?? ''}" placeholder="—" aria-label="En yüksek fiyat"><input type="number" min="5" step="5" data-sv="${s.id}:duration" value="${s.duration}" aria-label="Süre (dakika)"><span class="svb"><button class="x" type="button" data-svmv="${s.id}" data-d="-1" aria-label="${esc(s.name)} yukarı taşı" ${i === 0 ? 'disabled' : ''}>↑</button><button class="x" type="button" data-svmv="${s.id}" data-d="1" aria-label="${esc(s.name)} aşağı taşı" ${i === D.services.length - 1 ? 'disabled' : ''}>↓</button><button class="x" type="button" data-delsv="${s.id}" aria-label="${esc(s.name)} hizmetini kaldır">✕</button></span></div>`).join('')}
     <button class="btn sm" id="addSv">+ Hizmet ekle</button>
     <p class="note">"En fazla" doluysa fiyat aralık olarak gösterilir; gerçek tutarı berber adisyonda girer. ↑ ↓ ile sırayı değiştirin; sitede ve adisyonda bu sırayla görünür.</p></div>
+  <div class="box" style="margin-top:24px"><h3>🛍 Ürünler ve stok</h3>
+    ${D.products.length ? `<div class="set pd"><span class="hd">Ürün</span><span class="hd">Satış ₺</span><span class="hd">Alış ₺</span><span class="hd">Stok</span><span></span></div>` : ''}
+    ${D.products.map(s => `<div class="set pd"><input data-pd="${s.id}:name" value="${esc(s.name)}" aria-label="Ürün adı" maxlength="60"><input type="text" inputmode="numeric" data-pd="${s.id}:price" value="${s.price}" aria-label="Satış fiyatı"><input type="text" inputmode="numeric" data-pd="${s.id}:cost" value="${s.cost ?? ''}" placeholder="—" aria-label="Alış fiyatı"><input type="text" inputmode="numeric" data-pd="${s.id}:stock" value="${s.stock}" aria-label="Stok adedi" class="${s.stock < 3 ? 'low' : ''}"><button class="x" type="button" data-delpd="${s.id}" aria-label="${esc(s.name)} ürününü kaldır">✕</button></div>`).join('') || '<p class="empty">Henüz ürün yok.</p>'}
+    <button class="btn sm" id="addPd">+ Ürün ekle</button>
+    <p class="note">Ürün, adisyona eklenir ve satışı yapan çalışanın adına yazılır; ama berber cirosuna ve haftalık hakedişe girmez, salon toplamında ayrı görünür. Stok adisyon kapanınca otomatik düşer; mal gelince Stok sütununu güncelleyin. Alış fiyatı yalnızca kâr hesabı içindir, personel görmez.</p></div>
   </div>`;
 }
 
@@ -502,6 +529,12 @@ async function saveField(el) {
       const val = f === 'name' ? v : f === 'price_max' ? (num(v) > 0 ? num(v) : null) : num(v);
       await must(sb.from('services').update({ [f]: val }).eq('id', id));
       Object.assign(D.services.find(s => s.id === id), { [f]: val });
+    } else if (d.pd) {
+      const [id, f] = d.pd.split(':');
+      const val = f === 'name' ? v.trim() : f === 'cost' ? (v.trim() === '' ? null : num(v)) : num(v);
+      if (f === 'name' && !val) { say('Ürün adı boş olamaz.', true); return false; }
+      await must(sb.from('products').update({ [f]: val }).eq('id', id));
+      Object.assign(D.products.find(s => s.id === id), { [f]: val });
     } else return true;
     return true;
   } catch (e) { say('Kaydedilemedi: ' + errText(e), true); return false; }
@@ -510,7 +543,7 @@ async function saveField(el) {
 // Ayarlar: değişiklikler "Kaydet"e basınca kaydedilir
 const dirty = new Set();
 function markDirty(el) {
-  if (!el.matches('[data-k],[data-h],[data-st],[data-sv]')) return;
+  if (!el.matches('[data-k],[data-h],[data-st],[data-sv],[data-pd]')) return;
   dirty.add(el); el.classList.add('dirty'); showSaveBar();
 }
 function showSaveBar() {
@@ -536,6 +569,12 @@ function bind() {
     if (tab === 'ayar' && b.dataset.tab !== 'ayar' && dirty.size) { if (!window.confirm('Ayarlarda kaydedilmemiş değişiklikler var. Kaydetmeden çıkılsın mı?')) return; discardAll(); }
     tab = b.dataset.tab; render(); if (tab === 'ayar') renderSettings(); if (tab === 'randevu') cal.render(); if (tab === 'musteri') loadCustomers(); });
   $('period').addEventListener('click', async e => { const b = e.target.closest('[data-p]'); if (!b) return; period = b.dataset.p; if (period === 'ozel' && !RG.pr) RG.pr = [monday(new Date()), D.today]; await refresh(); });
+  $('allOpen').addEventListener('change', async e => {
+    const s = e.target.closest('[data-addpr]'); if (!s || !s.value) return;
+    s.disabled = true;
+    try { await must(sb.rpc('add_ticket_product', { p_ticket: s.dataset.addpr, p_product: s.value })); } catch (err) { flash = { title: 'Ürün eklenemedi', note: errText(err), err: true }; }
+    s.blur(); await refresh();
+  });
   $('allOpen').addEventListener('input', e => {
     const el = e.target; if (!el.dataset.tid) return;
     const t = D.open.find(x => x.id === el.dataset.tid), i = t.ticket_items.find(x => x.id === el.dataset.iid);
@@ -554,6 +593,12 @@ function bind() {
       if (!window.confirm(`${t.customer_name} adisyonu silinsin mi? Ciroya işlenmez, geri alınamaz.`)) return;
       try { await must(sb.from('tickets').delete().eq('id', t.id).eq('status', 'open')); flash = { title: `${t.customer_name} adisyonu silindi.`, note: 'Ciroya işlenmedi.' }; }
       catch (err) { flash = { title: 'Silinemedi', note: errText(err), err: true }; }
+      await refresh(); return;
+    }
+    const rmp = e.target.closest('[data-rmpr]');
+    if (rmp) {
+      e.preventDefault();
+      try { await must(sb.rpc('remove_ticket_product', { p_item: rmp.dataset.rmpr })); } catch (err) { flash = { title: 'Ürün çıkarılamadı', note: errText(err), err: true }; }
       await refresh(); return;
     }
     const w1 = e.target.closest('[data-wa1],[data-waskip]');
@@ -731,9 +776,18 @@ function bind() {
     picked = picked.some(x => x.id === v.id) ? picked.filter(x => x.id !== v.id) : [...picked, { id: v.id, p: v.price }];
     renderTk();
   });
+  $('tPickP').addEventListener('click', e => {
+    const b = e.target.closest('[data-tpp]'); if (!b) return;
+    const v = D.products.find(x => x.id === b.dataset.tpp);
+    picked = picked.some(x => x.pid === v.id) ? picked.filter(x => x.pid !== v.id) : [...picked, { pid: v.id, p: v.price, q: 1 }];
+    renderTk();
+  });
   $('tPr').addEventListener('input', e => {
-    const x = picked.find(v => v.id === e.target.dataset.tp);
-    if (x) { x.p = num(e.target.value); renderTkPrices(); }
+    const d = e.target.dataset;
+    const x = d.tp ? picked.find(v => v.id === d.tp) : picked.find(v => v.pid && v.pid === (d.tq || d.tpu));
+    if (!x) return;
+    if (d.tq) x.q = Math.max(1, Math.min(20, num(e.target.value) || 1)); else x.p = num(e.target.value);
+    renderTkPrices();
   });
   suggest({ name: $('tN'), phone: $('tP'), consent: $('tC'), onPick: c => { if (c.last_staff_id && D.staff.some(x => x.id === c.last_staff_id && x.active) && !$('tB').value) $('tB').value = c.last_staff_id; } });
   let busyTk = false;
@@ -741,24 +795,25 @@ function bind() {
     if (busyTk) return;
     const n = $('tN').value.trim(), p = $('tP').value.trim(), msg = t => { $('tMsg').textContent = t; };
     if (!$('tB').value) return msg('Berber seçin (ciro o berbere yazılır).');
-    if (!n) return msg('Müşteri adı gerekli.');
-    if (!picked.length) return msg('En az bir hizmet seçin.');
+    const onlyPr = picked.length && picked.every(x => x.pid);
+    if (!n && !onlyPr) return msg('Müşteri adı gerekli.');
+    if (!picked.length) return msg('En az bir hizmet veya ürün seçin.');
     if (p && p.replace(/\D/g, '').length < 10) return msg('Telefon numarası eksik görünüyor.');
     if ($('tC').checked && !p) return msg('Mesaj izni için telefon gerekli.');
     if (pay === 'Borç' && !p) return msg('Borç yazmak için müşterinin telefonu gerekli.');
-    for (const x of picked) {
+    for (const x of picked.filter(y => !y.pid)) {
       const v = D.services.find(y => y.id === x.id);
       if (v.price_max && (x.p < v.price || x.p > v.price_max)) return msg(`${v.name} fiyatı ${pr(v)} aralığında olmalı.`);
     }
     busyTk = true; msg('Kaydediliyor…');
     try {
-      const id = await must(sb.rpc('open_ticket', { p_name: n, p_phone: p, p_consent: $('tC').checked, p_items: picked.map(x => ({ service_id: x.id, price: x.p })), p_appointment: null, p_staff: $('tB').value }));
-      const t = { customer_name: n, phone: p, consent: $('tC').checked, ticket_items: picked.map(x => ({ price: x.p })) };
+      const id = await must(sb.rpc('open_ticket', { p_name: n, p_phone: p, p_consent: $('tC').checked, p_items: picked.flatMap(x => x.pid ? Array.from({ length: x.q || 1 }, () => ({ product_id: x.pid, price: x.p })) : [{ service_id: x.id, price: x.p }]), p_appointment: null, p_staff: $('tB').value }));
+      const t = { customer_name: n || 'Ürün satışı', phone: p, consent: $('tC').checked, ticket_items: picked.flatMap(x => Array.from({ length: x.q || 1 }, () => ({ price: x.p }))) };
       if (pay) {
         const items = await must(sb.from('ticket_items').select('id,price').eq('ticket_id', id));
         await must(sb.rpc('close_ticket', { p_id: id, p_pay: pay, p_prices: items.map(i => ({ id: i.id, price: i.price })) }));
         flash = closedFlash(t, pay);
-      } else flash = { title: `${n} adisyonu açıldı.`, note: 'Aşağıdaki "Açık adisyonlar" listesinden Nakit, Kart veya Havale ile kapatabilirsiniz.' };
+      } else flash = { title: `${t.customer_name} adisyonu açıldı.`, note: 'Aşağıdaki "Açık adisyonlar" listesinden Nakit, Kart veya Havale ile kapatabilirsiniz.' };
       picked = []; $('tN').value = ''; $('tP').value = ''; $('tC').checked = false; $('tkBox').hidden = true;
       msg('Müşteri hemen ödüyorsa "Aç ve kapat" düğmelerini kullanın; ciroya o anda işlenir.');
       document.activeElement?.blur?.();
@@ -831,8 +886,9 @@ function bind() {
   };
   $('undoAll').onclick = discardAll;
   $('ayar').addEventListener('click', async e => {
-    const dst = e.target.closest('[data-delst]'), dsv = e.target.closest('[data-delsv]'), cdel = e.target.closest('[data-cdel]'), mv = e.target.closest('[data-svmv]');
-    if (!(dst || dsv || cdel || mv || ['addSt', 'addSv', 'cdAdd'].includes(e.target.id))) return;
+    const dst = e.target.closest('[data-delst]'), dsv = e.target.closest('[data-delsv]'), cdel = e.target.closest('[data-cdel]'), mv = e.target.closest('[data-svmv]'), dpd = e.target.closest('[data-delpd]');
+    if (!(dst || dsv || cdel || mv || dpd || ['addSt', 'addSv', 'cdAdd', 'addPd'].includes(e.target.id))) return;
+    if (dpd && !window.confirm('Bu ürün listeden kaldırılsın mı? Geçmiş satışları raporlarda kalır.')) return;
     if (dirty.size && !(await saveAll())) return;
     try {
       if (mv) {
@@ -860,6 +916,8 @@ function bind() {
       else if (e.target.id === 'addSv') await must(sb.from('services').insert({ name: 'Yeni hizmet', price: 0, duration: 30, sort: D.services.length + 1 }));
       else if (dst) await must(sb.from('staff').update({ active: false }).eq('id', dst.dataset.delst));
       else if (dsv) await must(sb.from('services').update({ active: false }).eq('id', dsv.dataset.delsv));
+      else if (e.target.id === 'addPd') await must(sb.from('products').insert({ name: 'Yeni ürün', price: 0, stock: 0, sort: D.products.length + 1 }));
+      else if (dpd) await must(sb.from('products').update({ active: false }).eq('id', dpd.dataset.delpd));
       else return;
       say('✓ Kaydedildi.');
     } catch (err) { say('Kaydedilemedi: ' + errText(err), true); }
