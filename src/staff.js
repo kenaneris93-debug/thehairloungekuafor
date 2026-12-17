@@ -58,13 +58,13 @@ function render() {
   renderPicked();
   const urunOf = t => t.ticket_items.filter(i => i.product_id).reduce((a, i) => a + i.price, 0);
   const k = p => tickets.filter(t => t.status === 'closed' && new Date(t.closed_at) >= since(p));
-  $('myKpi').innerHTML = [['Bugünkü cirom', 'gun'], ['Bu hafta', 'hafta'], ['Bu ay', 'ay']].map(([l, p]) => {
+  $('myKpi').innerHTML = [['Bugün', 'gun'], ['Bu hafta', 'hafta'], ['Bu ay', 'ay']].map(([l, p]) => {
     const a = k(p);
     const cp1 = cols.filter(x => new Date(x.paid_at) >= since(p));
     const pa = a.filter(t => t.pay !== 'Borç'), u = pa.reduce((x, t) => x + urunOf(t), 0) + cp1.reduce((x, y) => x + (y.urun || 0), 0);
     const paid = pa.reduce((x, t) => x + sum(t), 0), c = cp1.reduce((x, y) => x + y.amount, 0);
     const dbt = a.filter(t => t.pay === 'Borç').reduce((x, t) => x + sum(t), 0);
-    return `<div class="kpi"><span>${l}</span><b>${tl(paid + c - u)}</b><span>${a.length} adisyon${c ? ` · tahsil edilen borç ${tl(c)}` : ''}${dbt ? ` · borç bekleyen ${tl(dbt)}` : ''}${u ? ` · 🛍 ürün satışım ${tl(u)} (ciroma dahil değil)` : ''}</span></div>`;
+    return `<div class="kpi"><span>${l} · hizmet cirom</span><b>${tl(paid + c - u)}</b><span>🛍 Ürün satışım: <span style="font-weight:600;color:var(--ink)">${tl(u)}</span></span><span>${a.length} adisyon${c ? ` · tahsil edilen borç ${tl(c)}` : ''}${dbt ? ` · borç bekleyen ${tl(dbt)}` : ''}</span></div>`;
   }).join('');
   $('myAppts').innerHTML = appts.length ? appts.map(a => `<div class="tk"><header><b>${esc(hm(a.at))} · ${esc(a.customer_name)}${bt(a.phone)}</b><span class="tag">${esc(fmtD(a.day))}</span></header><p class="note" style="margin:6px 0 8px">${esc(a.service_name)} · ${a.duration} dk</p><button class="btn sm" data-fill="${a.id}">Bu randevudan adisyon aç</button></div>`).join('') : '<p class="empty">Onaylı randevun yok.</p>';
   const CP = [['gun', 'Bugün'], ['hafta', 'Bu hafta'], ['ay', 'Bu ay']];
