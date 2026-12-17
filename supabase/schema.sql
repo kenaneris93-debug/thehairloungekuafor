@@ -2124,3 +2124,80 @@ begin
 end $$;
 revoke execute on function public.product_report(date, date) from public, anon;
 grant execute on function public.product_report(date, date) to authenticated;
+
+-- ============================================================
+-- ÜRÜN TUTARI: ürün listesi tutmadan adisyona yalnızca ürün tutarı yazılır.
+-- Tek bir genel "Ürün" kaydına bağlanır (listede görünmez, stok tutulmaz); raporlarda ürün olarak ayrılır.
+-- ============================================================
+insert into public.products(id, name, price, active, sort) values ('a0000000-0000-0000-0000-0000000000a1', 'Ürün', 0, false, 999)
+  on conflict (id) do nothing;
+
+-- Adisyon aç: hizmet ve/veya ürün. Yalnızca ürün varsa müşteri adı boş olabilir ("Ürün satışı").
+create or replace function public.open_ticket(p_name text, p_phone text, p_consent boolean, p_items jsonb, p_appointment uuid default null, p_staff uuid default null)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare sid uuid; tid uuid; x jsonb; sv services; pd products; pr int; ap uuid := p_appointment; nm text := trim(coalesce(p_name, ''));
+begin
+  if p_staff is not null and is_admin() then
+    select id into sid from staff where id = p_staff and active;
+    if sid is null then raise exception 'Berber bulunamadı'; end if;
+  else
+    sid := my_staff_id();
+  end if;
+  if sid is null then raise exception 'Çalışan hesabı bulunamadı'; end if;
+  if jsonb_array_length(coalesce(p_items, '[]'::jsonb)) = 0 then raise exception 'En az bir hizmet veya ürün seçin'; end if;
+  if nm = '' then
+    if exists (select 1 from jsonb_array_elements(p_items) e where e->>'product_id' is null and not e ? 'urun') then raise exception 'Müşteri adı gerekli'; end if;
+    nm := 'Ürün satışı';
+  end if;
+  if ap is not null and exists (select 1 from tickets where appointment_id = ap) then
+    raise exception 'Bu randevunun adisyonu zaten açılmış'; end if;
+  if ap is null and phone_key(p_phone) is not null then
+    select a.id into ap from appointments a
+      where a.staff_id = sid and a.day = salon_today() and a.status = 'approved'
+        and phone_key(a.phone) = phone_key(p_phone)
+        and not exists (select 1 from tickets t where t.appointment_id = a.id)
+      order by abs(extract(epoch from (a.at - (now() at time zone 'Europe/Istanbul')::time)))
+      limit 1;
+  end if;
+  insert into tickets(staff_id, appointment_id, customer_name, phone, consent)
+    values (sid, ap, nm, trim(coalesce(p_phone, '')), coalesce(p_consent, false))
+    returning id into tid;
+  for x in select * from jsonb_array_elements(p_items) loop
+    if x ? 'urun' then
+      pr := coalesce((x->>'urun')::int, 0);
+      if pr <= 0 or pr > 100000 then raise exception 'Ürün tutarı geçersiz'; end if;
+      insert into ticket_items(ticket_id, service_name, list_price, price, product_id)
+        values (tid, coalesce(nullif(left(trim(x->>'name'), 60), ''), 'Ürün'), pr, pr, 'a0000000-0000-0000-0000-0000000000a1');
+    elsif x->>'product_id' is not null then
+      select * into pd from products where id = (x->>'product_id')::uuid and active;
+      if not found then raise exception 'Ürün bulunamadı'; end if;
+      pr := case when is_admin() then greatest(0, coalesce((x->>'price')::int, pd.price)) else pd.price end;
+      insert into ticket_items(ticket_id, service_name, list_price, price, product_id) values (tid, pd.name, pd.price, pr, pd.id);
+    else
+      select * into sv from services where id = (x->>'service_id')::uuid;
+      if not found then raise exception 'Hizmet bulunamadı'; end if;
+      pr := coalesce((x->>'price')::int, sv.price);
+      if sv.price_max is null then pr := sv.price;
+      elsif pr < sv.price or pr > sv.price_max then raise exception '% fiyatı aralık dışında', sv.name; end if;
+      insert into ticket_items(ticket_id, service_name, list_price, price) values (tid, sv.name, pr, pr);
+    end if;
+  end loop;
+  return tid;
+end $$;
+
+
+create or replace function public.add_ticket_amount(p_ticket uuid, p_amount int, p_name text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare t tickets; iid uuid;
+begin
+  select * into t from tickets where id = p_ticket for update;
+  if not found or t.status <> 'open' then raise exception 'Açık adisyon bulunamadı'; end if;
+  if not (is_admin() or t.staff_id = my_staff_id()) then raise exception 'Yetki yok'; end if;
+  if coalesce(p_amount, 0) <= 0 or p_amount > 100000 then raise exception 'Ürün tutarı geçersiz'; end if;
+  insert into ticket_items(ticket_id, service_name, list_price, price, product_id)
+    values (t.id, coalesce(nullif(left(trim(p_name), 60), ''), 'Ürün'), p_amount, p_amount, 'a0000000-0000-0000-0000-0000000000a1')
+    returning id into iid;
+  return iid;
+end $$;
+revoke execute on function public.add_ticket_amount(uuid, int, text) from public, anon;
+grant execute on function public.add_ticket_amount(uuid, int, text) to authenticated;

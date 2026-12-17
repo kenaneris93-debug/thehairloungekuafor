@@ -203,7 +203,7 @@ function renderTkPrices() {
       return `<div class="set pq"><span>🛍 ${esc(v.name)}</span><label class="sr" for="tq-${v.id}">Adet</label><input id="tq-${v.id}" type="number" min="1" max="20" value="${x.q}" data-tq="${v.id}" aria-label="${esc(v.name)} adet"><input type="text" inputmode="numeric" value="${x.p}" data-tpu="${v.id}" aria-label="${esc(v.name)} birim fiyatı"><span class="note">₺/adet</span></div>`;
     }).join('');
   }
-  $('tTot').textContent = tl(picked.reduce((a, x) => a + x.p * (x.q || 1), 0));
+  $('tTot').textContent = tl(picked.reduce((a, x) => a + x.p * (x.q || 1), 0) + num($('tUr').value));
 }
 
 function render() {
@@ -229,7 +229,7 @@ function render() {
   }).join('') : '<p class="empty">Bekleyen randevu talebi yok.</p>';
 
   if (!$('allOpen').contains(document.activeElement)) {
-    $('allOpen').innerHTML = D.open.length ? D.open.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">${esc(stName(t.staff_id))} · ${fmtT(t.opened_at)}</span></header>${t.consent ? '' : '<p class="note" style="margin:6px 0 0">Mesaj izni yok</p>'}<div class="items">${t.ticket_items.map(i => `<label class="it${i.product_id ? ' pr' : ''}" for="ip-${i.id}"><span>${i.product_id ? '🛍 ' : ''}${esc(i.service_name)}${i.price !== i.list_price ? `<small>Liste fiyatı ${tl(i.list_price)}</small>` : ''}</span><input type="text" inputmode="numeric" id="ip-${i.id}" data-tid="${t.id}" data-iid="${i.id}" value="${i.price}" aria-label="${esc(i.service_name)} ücreti">${i.product_id && t.ticket_items.length > 1 ? `<button class="x" type="button" data-rmpr="${i.id}" aria-label="${esc(i.service_name)} ürününü çıkar">✕</button>` : ''}</label>`).join('')}</div>${D.products.length ? `<select class="addpr" data-addpr="${t.id}" aria-label="Adisyona ürün ekle"><option value="">🛍 + Ürün ekle…</option>${D.products.map(v => `<option value="${v.id}">${esc(v.name)} · ${tl(v.price)}</option>`).join('')}</select>` : ''}<div class="tot" style="margin:0 0 10px"><span>Toplam</span><span class="price" id="tt-${t.id}">${tl(sum(t))}</span></div><p class="note" style="margin:0 0 6px">Adisyonu kapat — ödeme şekli:</p><div class="paybar"><button class="btn sm" data-close="${t.id}" data-pay="Nakit">Kapat · Nakit</button><button class="btn sm" data-close="${t.id}" data-pay="Kart">Kapat · Kart</button><button class="btn sm" data-close="${t.id}" data-pay="Havale">Kapat · Havale</button><button class="btn sm borc" data-close="${t.id}" data-pay="Borç" title="Müşteri sonra ödeyecek">Borç yaz</button></div><button class="linkdel" data-deltk="${t.id}">Yanlış açıldı, sil</button></div>`).join('') : '<p class="empty">Açık adisyon yok.</p>';
+    $('allOpen').innerHTML = D.open.length ? D.open.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">${esc(stName(t.staff_id))} · ${fmtT(t.opened_at)}</span></header>${t.consent ? '' : '<p class="note" style="margin:6px 0 0">Mesaj izni yok</p>'}<div class="items">${t.ticket_items.map(i => `<label class="it${i.product_id ? ' pr' : ''}" for="ip-${i.id}"><span>${i.product_id ? '🛍 ' : ''}${esc(i.service_name)}${i.price !== i.list_price ? `<small>Liste fiyatı ${tl(i.list_price)}</small>` : ''}</span><input type="text" inputmode="numeric" id="ip-${i.id}" data-tid="${t.id}" data-iid="${i.id}" value="${i.price}" aria-label="${esc(i.service_name)} ücreti">${i.product_id && t.ticket_items.length > 1 ? `<button class="x" type="button" data-rmpr="${i.id}" aria-label="${esc(i.service_name)} ürününü çıkar">✕</button>` : ''}</label>`).join('')}</div>${D.products.length ? `<select class="addpr" data-addpr="${t.id}" aria-label="Adisyona ürün ekle"><option value="">🛍 + Ürün ekle…</option>${D.products.map(v => `<option value="${v.id}">${esc(v.name)} · ${tl(v.price)}</option>`).join('')}</select>` : ''}<div class="addur"><input inputmode="numeric" data-urin="${t.id}" placeholder="🛍 Ürün tutarı ₺" aria-label="Adisyona ürün tutarı ekle"><button class="btn sm" type="button" data-addur="${t.id}">Ürün ekle</button></div><div class="tot" style="margin:0 0 10px"><span>Toplam</span><span class="price" id="tt-${t.id}">${tl(sum(t))}</span></div><p class="note" style="margin:0 0 6px">Adisyonu kapat — ödeme şekli:</p><div class="paybar"><button class="btn sm" data-close="${t.id}" data-pay="Nakit">Kapat · Nakit</button><button class="btn sm" data-close="${t.id}" data-pay="Kart">Kapat · Kart</button><button class="btn sm" data-close="${t.id}" data-pay="Havale">Kapat · Havale</button><button class="btn sm borc" data-close="${t.id}" data-pay="Borç" title="Müşteri sonra ödeyecek">Borç yaz</button></div><button class="linkdel" data-deltk="${t.id}">Yanlış açıldı, sil</button></div>`).join('') : '<p class="empty">Açık adisyon yok.</p>';
     renderTk();
   }
 
@@ -499,11 +499,11 @@ function renderSettings() {
     ${D.services.map((s, i) => `<div class="set sv"><input data-sv="${s.id}:name" value="${esc(s.name)}" aria-label="Hizmet adı"><input type="text" inputmode="numeric" data-sv="${s.id}:price" value="${s.price}" aria-label="Fiyat"><input type="text" inputmode="numeric" data-sv="${s.id}:price_max" value="${s.price_max ?? ''}" placeholder="—" aria-label="En yüksek fiyat"><input type="number" min="5" step="5" data-sv="${s.id}:duration" value="${s.duration}" aria-label="Süre (dakika)"><span class="svb"><button class="x" type="button" data-svmv="${s.id}" data-d="-1" aria-label="${esc(s.name)} yukarı taşı" ${i === 0 ? 'disabled' : ''}>↑</button><button class="x" type="button" data-svmv="${s.id}" data-d="1" aria-label="${esc(s.name)} aşağı taşı" ${i === D.services.length - 1 ? 'disabled' : ''}>↓</button><button class="x" type="button" data-delsv="${s.id}" aria-label="${esc(s.name)} hizmetini kaldır">✕</button></span></div>`).join('')}
     <button class="btn sm" id="addSv">+ Hizmet ekle</button>
     <p class="note">"En fazla" doluysa fiyat aralık olarak gösterilir; gerçek tutarı berber adisyonda girer. ↑ ↓ ile sırayı değiştirin; sitede ve adisyonda bu sırayla görünür.</p></div>
-  <div class="box" style="margin-top:24px"><h3>🛍 Ürünler ve stok</h3>
+  <details class="box" style="margin-top:24px" ${D.products.length ? 'open' : ''}><summary><h3 style="display:inline">🛍 Ürünler ve stok</h3> <span class="note">(isteğe bağlı)</span></summary><p class="note">Gerek yok: adisyondaki <b>🛍 Ürün satışı (₺)</b> kutusuna tutarı yazmak yeterli. Buraya yalnızca stoğunu takip etmek istediğin ürünleri ekle.</p>
     ${D.products.length ? `<div class="set pd"><span class="hd">Ürün</span><span class="hd">Satış ₺</span><span class="hd">Alış ₺</span><span class="hd">Stok</span><span></span></div>` : ''}
     ${D.products.map(s => `<div class="set pd"><input data-pd="${s.id}:name" value="${esc(s.name)}" aria-label="Ürün adı" maxlength="60"><input type="text" inputmode="numeric" data-pd="${s.id}:price" value="${s.price}" aria-label="Satış fiyatı"><input type="text" inputmode="numeric" data-pd="${s.id}:cost" value="${s.cost ?? ''}" placeholder="—" aria-label="Alış fiyatı"><input type="text" inputmode="numeric" data-pd="${s.id}:stock" value="${s.stock}" aria-label="Stok adedi" class="${s.stock < 3 ? 'low' : ''}"><button class="x" type="button" data-delpd="${s.id}" aria-label="${esc(s.name)} ürününü kaldır">✕</button></div>`).join('') || '<p class="empty">Henüz ürün yok.</p>'}
     <button class="btn sm" id="addPd">+ Ürün ekle</button>
-    <p class="note">Ürün, adisyona eklenir ve satışı yapan çalışanın adına yazılır; ama berber cirosuna ve haftalık hakedişe girmez, salon toplamında ayrı görünür. Stok adisyon kapanınca otomatik düşer; mal gelince Stok sütununu güncelleyin. Alış fiyatı yalnızca kâr hesabı içindir, personel görmez.</p></div>
+    <p class="note">Ürün, adisyona eklenir ve satışı yapan çalışanın adına yazılır; ama berber cirosuna ve haftalık hakedişe girmez, salon toplamında ayrı görünür. Stok adisyon kapanınca otomatik düşer; mal gelince Stok sütununu güncelleyin. Alış fiyatı yalnızca kâr hesabı içindir, personel görmez.</p></details>
   </div>`;
 }
 
@@ -594,6 +594,14 @@ function bind() {
       try { await must(sb.from('tickets').delete().eq('id', t.id).eq('status', 'open')); flash = { title: `${t.customer_name} adisyonu silindi.`, note: 'Ciroya işlenmedi.' }; }
       catch (err) { flash = { title: 'Silinemedi', note: errText(err), err: true }; }
       await refresh(); return;
+    }
+    const aur = e.target.closest('[data-addur]');
+    if (aur) {
+      const inp = document.querySelector(`[data-urin="${aur.dataset.addur}"]`), v = num(inp.value);
+      if (!v) { inp.focus(); return; }
+      aur.disabled = true;
+      try { await must(sb.rpc('add_ticket_amount', { p_ticket: aur.dataset.addur, p_amount: v })); } catch (err) { flash = { title: 'Ürün eklenemedi', note: errText(err), err: true }; }
+      document.activeElement?.blur?.(); await refresh(); return;
     }
     const rmp = e.target.closest('[data-rmpr]');
     if (rmp) {
@@ -776,6 +784,7 @@ function bind() {
     picked = picked.some(x => x.id === v.id) ? picked.filter(x => x.id !== v.id) : [...picked, { id: v.id, p: v.price }];
     renderTk();
   });
+  $('tUr').addEventListener('input', renderTkPrices);
   $('tPickP').addEventListener('click', e => {
     const b = e.target.closest('[data-tpp]'); if (!b) return;
     const v = D.products.find(x => x.id === b.dataset.tpp);
@@ -795,9 +804,9 @@ function bind() {
     if (busyTk) return;
     const n = $('tN').value.trim(), p = $('tP').value.trim(), msg = t => { $('tMsg').textContent = t; };
     if (!$('tB').value) return msg('Berber seçin (ciro o berbere yazılır).');
-    const onlyPr = picked.length && picked.every(x => x.pid);
-    if (!n && !onlyPr) return msg('Müşteri adı gerekli.');
-    if (!picked.length) return msg('En az bir hizmet veya ürün seçin.');
+    const ur = num($('tUr').value), hasSvc = picked.some(x => !x.pid);
+    if (!picked.length && !ur) return msg('En az bir hizmet seçin ya da ürün tutarı yazın.');
+    if (!n && hasSvc) return msg('Müşteri adı gerekli (sadece ürün satışında boş kalabilir).');
     if (p && p.replace(/\D/g, '').length < 10) return msg('Telefon numarası eksik görünüyor.');
     if ($('tC').checked && !p) return msg('Mesaj izni için telefon gerekli.');
     if (pay === 'Borç' && !p) return msg('Borç yazmak için müşterinin telefonu gerekli.');
@@ -807,14 +816,14 @@ function bind() {
     }
     busyTk = true; msg('Kaydediliyor…');
     try {
-      const id = await must(sb.rpc('open_ticket', { p_name: n, p_phone: p, p_consent: $('tC').checked, p_items: picked.flatMap(x => x.pid ? Array.from({ length: x.q || 1 }, () => ({ product_id: x.pid, price: x.p })) : [{ service_id: x.id, price: x.p }]), p_appointment: null, p_staff: $('tB').value }));
-      const t = { customer_name: n || 'Ürün satışı', phone: p, consent: $('tC').checked, ticket_items: picked.flatMap(x => Array.from({ length: x.q || 1 }, () => ({ price: x.p }))) };
+      const id = await must(sb.rpc('open_ticket', { p_name: n, p_phone: p, p_consent: $('tC').checked, p_items: [...picked.flatMap(x => x.pid ? Array.from({ length: x.q || 1 }, () => ({ product_id: x.pid, price: x.p })) : [{ service_id: x.id, price: x.p }]), ...(ur ? [{ urun: ur }] : [])], p_appointment: null, p_staff: $('tB').value }));
+      const t = { customer_name: n || 'Ürün satışı', phone: p, consent: $('tC').checked, ticket_items: [...picked.flatMap(x => Array.from({ length: x.q || 1 }, () => ({ price: x.p }))), ...(ur ? [{ price: ur }] : [])] };
       if (pay) {
         const items = await must(sb.from('ticket_items').select('id,price').eq('ticket_id', id));
         await must(sb.rpc('close_ticket', { p_id: id, p_pay: pay, p_prices: items.map(i => ({ id: i.id, price: i.price })) }));
         flash = closedFlash(t, pay);
       } else flash = { title: `${t.customer_name} adisyonu açıldı.`, note: 'Aşağıdaki "Açık adisyonlar" listesinden Nakit, Kart veya Havale ile kapatabilirsiniz.' };
-      picked = []; $('tN').value = ''; $('tP').value = ''; $('tC').checked = false; $('tkBox').hidden = true;
+      picked = []; $('tUr').value = ''; $('tN').value = ''; $('tP').value = ''; $('tC').checked = false; $('tkBox').hidden = true;
       msg('Müşteri hemen ödüyorsa "Aç ve kapat" düğmelerini kullanın; ciroya o anda işlenir.');
       document.activeElement?.blur?.();
       await refresh(); scrollTo({ top: 0, behavior: 'smooth' });

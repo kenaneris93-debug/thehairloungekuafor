@@ -146,3 +146,6 @@ table.dk td.dk-s small{white-space:nowrap}
 label.it.pr{grid-template-columns:minmax(0,1fr) 6em auto}
 label.it.pr .x{min-height:32px;min-width:32px}
 select.addpr{margin:0 0 10px;max-width:100%;min-height:40px}
+.urbox input{max-width:16em}
+.addur{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:0 0 10px}
+.addur input{min-height:40px;padding:6px 10px}

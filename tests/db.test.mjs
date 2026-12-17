@@ -556,7 +556,7 @@ console.log('\nÜrün satışı');
   const price = (await db.query(`select price from services where id=$1`, [svc])).rows[0].price;
   const wax = (await as('authenticated', ADMIN, `insert into products(name, price, cost, stock) values ('Wax', 300, 120, 5) returning id`)).rows[0].id;
   ok(!!(await fails_('authenticated', MERT, `insert into products(name, price) values ('X', 1)`)), 'Personel ürün ekleyemez');
-  ok((await as('authenticated', MERT, `select name, price, stock from products`)).rows.length === 1, 'Personel ürün listesini görür');
+  ok((await as('authenticated', MERT, `select name, price, stock from products where active`)).rows.length === 1, 'Personel ürün listesini görür');
   ok(!!(await fails_('authenticated', MERT, `select cost from products`)), 'Personel alış fiyatını göremez');
   ok(!!(await fails_('anon', null, `select name from products`)), 'Ziyaretçi ürünleri göremez');
   ok((await as('authenticated', ADMIN, `select * from product_list()`)).rows[0].cost === 120, 'Yönetim alış fiyatını görür');
@@ -608,6 +608,27 @@ console.log('\nÜrün satışı');
   // Silince stok geri
   await as('authenticated', ADMIN, `select delete_ticket($1)`, [t2]);
   ok((await db.query(`select stock from products where id=$1`, [wax])).rows[0].stock === 3, 'Kapalı ürün adisyonu silinince stok geri eklenir');
+}
+
+// ---------- Ürün tutarı (listesiz) ----------
+console.log('\nÜrün tutarı');
+{
+  const mert = (await db.query(`select id from staff where name='Mert'`)).rows[0].id;
+  const today = (await db.query(`select salon_today()::text d`)).rows[0].d;
+  const price = (await db.query(`select price from services where id=$1`, [svc])).rows[0].price;
+  const b = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  const t = (await as('authenticated', MERT, `select open_ticket('Tutar','',false,$1) id`, [JSON.stringify([{ service_id: svc }, { urun: 750 }])])).rows[0].id;
+  const t2 = (await as('authenticated', MERT, `select open_ticket('','',false,$1) id`, [JSON.stringify([{ urun: 200 }])])).rows[0].id;
+  ok(!!(await fails_('authenticated', MERT, `select open_ticket('','',false,$1)`, [JSON.stringify([{ urun: 0 }])])), 'Sıfır ürün tutarı reddedilir');
+  await as('authenticated', MERT, `select add_ticket_amount($1, 100)`, [t]);
+  ok(!!(await fails_('authenticated', EMRE, `select add_ticket_amount($1, 100)`, [t])), 'Başkasının adisyonuna tutar eklenemez');
+  await as('authenticated', ADMIN, `select close_ticket($1,'Nakit','[]')`, [t]);
+  await as('authenticated', ADMIN, `select close_ticket($1,'Nakit','[]')`, [t2]);
+  const a = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
+  const pb = b.staff.find(x => x.id === mert), pa = a.staff.find(x => x.id === mert);
+  ok(a.urun === b.urun + 1050 && a.total === b.total + price + 1050, 'Ürün tutarı salon toplamında ayrı');
+  ok(pa.total === pb.total + price && pa.urun === pb.urun + 1050, 'Ürün tutarı berber cirosuna girmez');
+  ok((await as('authenticated', ADMIN, `select count(*)::int c from product_list() where active`)).rows[0].c === (await db.query(`select count(*)::int c from products where active`)).rows[0].c, 'Genel ürün kaydı listede görünmez');
 }
 
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');

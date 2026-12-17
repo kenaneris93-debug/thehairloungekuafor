@@ -47,7 +47,7 @@ function renderPicked() {
       return `<div class="set pq" style="grid-template-columns:minmax(0,1fr) 4.5em auto"><span>🛍 ${esc(v.name)}</span><input type="number" min="1" max="20" value="${x.q}" data-pq="${v.id}" aria-label="${esc(v.name)} adet"><span class="note">× ${tl(v.price)}</span></div>`;
     }).join('');
   }
-  $('pickTot').textContent = tl(picked.reduce((a, x) => a + x.p * (x.q || 1), 0));
+  $('pickTot').textContent = tl(picked.reduce((a, x) => a + x.p * (x.q || 1), 0) + num($('cUr').value));
 }
 
 function render() {
@@ -83,7 +83,7 @@ function render() {
   $('myPay').innerHTML = pays.length ? '<div class="scroll"><table><tr><th>Hafta</th><th>Ödenme</th><th class="n">Tutar</th></tr>' + pays.map(p => `<tr><td style="white-space:nowrap">${esc(wkL(p.week))}${p.note ? `<br><span class="note">${esc(p.note)}</span>` : ''}</td><td style="white-space:nowrap">${esc(fmtT(p.created_at))}</td><td class="n"><b>${tl(p.amount)}</b><br><span class="note">${esc(p.pay)}</span></td></tr>`).join('') + '</table></div>'
     : '<p class="empty">Henüz yönetim tarafından kaydedilmiş haftalık ödeme yok.</p>';
   const op = tickets.filter(t => t.status === 'open');
-  $('myOpen').innerHTML = op.length ? op.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">Açık · ${fmtT(t.opened_at)}</span></header><ul>${t.ticket_items.map(i => `<li>${i.product_id ? '🛍 ' : ''}${esc(i.service_name)} – ${tl(i.price)}${i.product_id && t.ticket_items.length > 1 ? ` <button class="x" type="button" data-rmpr="${i.id}" aria-label="${esc(i.service_name)} ürününü çıkar" style="min-height:28px;min-width:28px">✕</button>` : ''}</li>`).join('')}</ul>${products.length ? `<select class="addpr" data-addpr="${t.id}" aria-label="Adisyona ürün ekle"><option value="">🛍 + Ürün ekle…</option>${products.map(v => `<option value="${v.id}">${esc(v.name)} · ${tl(v.price)}</option>`).join('')}</select>` : ''}<div class="tot" style="margin:0"><span>Toplam</span><span class="price">${tl(sum(t))}</span></div><p class="note" style="margin:6px 0 0">Kapatılması için yönetimde bekliyor.</p></div>`).join('') : '<p class="empty">Açık adisyonun yok.</p>';
+  $('myOpen').innerHTML = op.length ? op.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">Açık · ${fmtT(t.opened_at)}</span></header><ul>${t.ticket_items.map(i => `<li>${i.product_id ? '🛍 ' : ''}${esc(i.service_name)} – ${tl(i.price)}${i.product_id && t.ticket_items.length > 1 ? ` <button class="x" type="button" data-rmpr="${i.id}" aria-label="${esc(i.service_name)} ürününü çıkar" style="min-height:28px;min-width:28px">✕</button>` : ''}</li>`).join('')}</ul>${products.length ? `<select class="addpr" data-addpr="${t.id}" aria-label="Adisyona ürün ekle"><option value="">🛍 + Ürün ekle…</option>${products.map(v => `<option value="${v.id}">${esc(v.name)} · ${tl(v.price)}</option>`).join('')}</select>` : ''}<div class="addur"><input inputmode="numeric" data-urin="${t.id}" placeholder="🛍 Ürün tutarı ₺" aria-label="Adisyona ürün tutarı ekle"><button class="btn sm" type="button" data-addur="${t.id}">Ürün ekle</button></div><div class="tot" style="margin:0"><span>Toplam</span><span class="price">${tl(sum(t))}</span></div><p class="note" style="margin:6px 0 0">Kapatılması için yönetimde bekliyor.</p></div>`).join('') : '<p class="empty">Açık adisyonun yok.</p>';
 }
 
 function bind() {
@@ -125,7 +125,16 @@ function bind() {
     try { await must(sb.rpc('add_ticket_product', { p_ticket: s.dataset.addpr, p_product: s.value })); } catch (err) { window.alert('Ürün eklenemedi: ' + errText(err)); }
     s.blur(); await refresh();
   });
+  $('cUr').addEventListener('input', renderPicked);
   $('myOpen').addEventListener('click', async e => {
+    const au = e.target.closest('[data-addur]');
+    if (au) {
+      const inp = document.querySelector(`[data-urin="${au.dataset.addur}"]`), v = num(inp.value);
+      if (!v) { inp.focus(); return; }
+      au.disabled = true;
+      try { await must(sb.rpc('add_ticket_amount', { p_ticket: au.dataset.addur, p_amount: v })); } catch (err) { window.alert('Ürün eklenemedi: ' + errText(err)); }
+      document.activeElement?.blur?.(); await refresh(); return;
+    }
     const b = e.target.closest('[data-rmpr]'); if (!b) return;
     try { await must(sb.rpc('remove_ticket_product', { p_item: b.dataset.rmpr })); } catch (err) { window.alert('Ürün çıkarılamadı: ' + errText(err)); }
     await refresh();
@@ -145,8 +154,9 @@ function bind() {
     e.preventDefault();
     if (busy) return;
     const n = $('cName').value.trim(), p = $('cPhone').value.trim();
-    if (!picked.length) { $('formMsg').textContent = 'En az bir hizmet veya ürün seçin.'; return; }
-    if (!n && !picked.every(x => x.pid)) { $('formMsg').textContent = 'Müşteri adı gerekli (sadece ürün satışında boş kalabilir).'; return; }
+    const ur = num($('cUr').value);
+    if (!picked.length && !ur) { $('formMsg').textContent = 'En az bir hizmet seç ya da ürün tutarı yaz.'; return; }
+    if (!n && picked.some(x => !x.pid)) { $('formMsg').textContent = 'Müşteri adı gerekli (sadece ürün satışında boş kalabilir).'; return; }
     if (p && p.replace(/\D/g, '').length < 10) { $('formMsg').textContent = 'Telefon numarası eksik görünüyor (boş da bırakabilirsiniz).'; return; }
     if ($('cMk').checked && !p) { $('formMsg').textContent = 'Mesaj izni için telefon gerekli.'; return; }
     for (const x of picked.filter(y => !y.pid)) {
@@ -156,11 +166,11 @@ function bind() {
     busy = true; $('formMsg').textContent = 'Kaydediliyor…';
     const { error } = await sb.rpc('open_ticket', {
       p_name: n, p_phone: p, p_consent: $('cMk').checked,
-      p_items: picked.flatMap(x => x.pid ? Array.from({ length: x.q || 1 }, () => ({ product_id: x.pid })) : [{ service_id: x.id, price: x.p }]), p_appointment: fromAppt,
+      p_items: [...picked.flatMap(x => x.pid ? Array.from({ length: x.q || 1 }, () => ({ product_id: x.pid })) : [{ service_id: x.id, price: x.p }]), ...(ur ? [{ urun: ur }] : [])], p_appointment: fromAppt,
     });
     busy = false;
     if (error) { $('formMsg').textContent = errText(error); return; }
-    picked = []; fromAppt = null; $('cName').value = ''; $('cPhone').value = ''; $('cMk').checked = false;
+    picked = []; fromAppt = null; $('cUr').value = ''; $('cName').value = ''; $('cPhone').value = ''; $('cMk').checked = false;
     $('formMsg').textContent = 'Adisyon açıldı. Kapatma yönetimde.';
     await refresh();
     setTimeout(() => { $('tkBox').hidden = true; $('formMsg').textContent = 'Adisyonu yalnızca yönetim kapatabilir.'; }, 1500);
