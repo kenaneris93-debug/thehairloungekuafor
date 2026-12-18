@@ -107,12 +107,12 @@ async function loadLapsed() {
       ${c.consent ? `<a class="btn sm" style="background:#1c9e4f;color:#fff" href="${wa(c.phone, lpMsg(c))}" target="_blank" rel="noopener">WhatsApp</a>` : '<span class="note">Mesaj izni yok</span>'}</div>`).join('');
   } catch (err) { $('lpList').innerHTML = `<p class="err">${esc(errText(err))}</p>`; }
 }
-let debts = [];
+let debts = [], dOk = '';
 function renderDebts() {
   $('debtBox').hidden = !debts.length;
   const tot = debts.reduce((a, d) => a + d.debt, 0);
   $('debtSum').innerHTML = `${debts.length} müşteri · toplam <b>${tl(tot)}</b>. Ödeme alınca tutarı girip Nakit, Kart veya Havale'ye basın (kısmi ödeme olur).`;
-  $('debtList').innerHTML = debts.map(d => `<div class="dbt"><div><b>${esc(d.name)}</b><span class="debt">${tl(d.debt)}</span><br><span class="note">${esc(d.phone)} · ${d.tickets} adisyon · ${esc(fmtT(d.since).replace(/ \d+:\d+$/, ''))} tarihinden beri</span></div>
+  $('debtList').innerHTML = (dOk ? `<p class="ok" style="color:#1c7a43;font-weight:600;margin:6px 0">✓ ${esc(dOk)}</p>` : '') + debts.map(d => `<div class="dbt"><div><b>${esc(d.name)}</b><span class="debt">${tl(d.debt)}</span><br><span class="note">${esc(d.phone)} · ${d.tickets} adisyon · ${esc(fmtT(d.since).replace(/ \d+:\d+$/, ''))} tarihinden beri</span></div>
     <div class="dpay"><span class="note">Ödeme al:</span><input type="text" inputmode="numeric" value="${d.debt}" data-damt="${esc(d.key)}" aria-label="${esc(d.name)} tahsil edilen tutar"><button class="btn sm" data-dpay="${esc(d.key)}" data-pay="Nakit">Nakit</button><button class="btn sm" data-dpay="${esc(d.key)}" data-pay="Kart">Kart</button><button class="btn sm" data-dpay="${esc(d.key)}" data-pay="Havale">Havale</button><button class="btn ghost sm" style="color:var(--ink)" data-dfix="${esc(d.key)}" aria-expanded="${dfxKey === d.key}">Düzelt</button></div>${dfxKey === d.key ? `<div class="dfx">${dfxHtml(d)}</div>` : ''}</div>`).join('');
 }
 // Borç defteri düzeltme: borç adisyonları (Düzelt / sil) ve tahsilatlar (geri al)
@@ -124,7 +124,7 @@ function dfxHtml(d) {
     `<div id="dfxEd"></div>` +
     `<h4 style="margin:12px 0 6px">Tahsilatlar</h4>` +
     (py.length ? py.map(p => `<div class="dfr"><span>${esc(fmtT(p.paid_at))}<br><small class="note">${esc(p.pay)}</small></span><b>${tl(p.amount)}</b><button class="btn ghost sm" style="color:#c8202f" data-dund="${p.id}">Geri al</button></div>`).join('') : '<p class="note">Henüz tahsilat yok.</p>') +
-    `<p class="note" style="margin-top:8px">Tutar yanlışsa adisyonda <b>Düzelt</b> → doğru fiyatı yazıp <b>Kaydet · Borç</b>. Müşteri aslında ödemişse <b>Kaydet · Nakit</b> (Kart/Havale): borçtan çıkar, ciroya girer. Hiç olmayan borçsa <b>Bu adisyonu sil</b>. Yanlış girilen ödeme için tahsilatta <b>Geri al</b>.</p><p class="err" id="dfxErr"></p>`;
+    `<p class="note" style="margin-top:8px">Doğru tutarı yazıp <b>Kaydet</b>'e basın. Müşteri ödediyse yukarıdan <b>Ödeme al</b>. Yanlış girilen ödeme için <b>Geri al</b>.</p><p class="err" id="dfxErr"></p>`;
 }
 async function reloadDebt() {
   try { debts = await must(sb.rpc('debt_list')); } catch { /* yoksay */ }
@@ -308,10 +308,13 @@ function openEdit(t, host = 'tkEd') {
   $(host).innerHTML = `<div class="tk" style="margin-bottom:12px"><header><b>${esc(t.customer_name)}</b><span class="tag">${esc(fmtT(t.closed_at))}</span></header>
     <div class="items">${t.ticket_items.map(i => `<label class="it" for="ed-${i.id}"><span>${esc(i.service_name)}<small>Liste fiyatı ${tl(i.list_price)}</small></span><input type="text" inputmode="numeric" id="ed-${i.id}" data-edi="${i.id}" value="${i.price}"></label>`).join('')}</div>
     <label for="edB">Berber (ciro bu berbere yazılır)</label><select id="edB">${D.staff.map(s => `<option value="${s.id}" ${s.id === t.staff_id ? 'selected' : ''}>${esc(s.name)}${s.active ? '' : ' (ayrıldı)'}</option>`).join('')}</select>
-    <p class="note" style="margin:12px 0 6px">Ödeme şekli: şu an <b>${esc(t.pay || '')}</b>. Kaydetmek için doğru olanı seçin:</p>
+    ${host === 'dfxEd' ? `<button class="btn" style="width:100%;margin-top:12px;justify-content:center" data-edpay="Borç">Kaydet</button>
+    <div class="btns" style="margin-top:10px"><button class="btn ghost sm" style="color:var(--ink)" data-edx>Vazgeç</button><button class="linkdel" data-eddel>Bu borcu sil</button></div>
+    <p class="err" id="edErr"></p></div>` : `<p class="note" style="margin:12px 0 6px">Ödeme şekli: şu an <b>${esc(t.pay || '')}</b>. Kaydetmek için doğru olanı seçin:</p>
     <div class="paybar"><button class="btn sm" data-edpay="Nakit">Kaydet · Nakit</button><button class="btn sm" data-edpay="Kart">Kaydet · Kart</button><button class="btn sm" data-edpay="Havale">Kaydet · Havale</button><button class="btn sm borc" data-edpay="Borç">Kaydet · Borç</button></div>
     <div class="btns" style="margin-top:10px"><button class="btn ghost sm" style="color:var(--ink)" data-edx>Vazgeç</button><button class="linkdel" data-eddel>Bu adisyonu sil</button></div>
-    <p class="err" id="edErr"></p></div>`;
+    <p class="err" id="edErr"></p></div>`}`;
+  $(host).querySelector('[data-edi]')?.focus();
   $(host).scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 // Çalışan başına hizmet cirosu ve ürün satışı ayrı; salon satırı ikisinin toplamı
@@ -737,11 +740,13 @@ function bind() {
     const ep = e.target.closest('[data-edpay]');
     if (ep && edTk) {
       const prices = [...document.querySelectorAll('[data-edi]')].map(x => ({ id: x.dataset.edi, price: num(x.value) }));
-      if (!window.confirm(`${edTk.customer_name} adisyonu düzeltilsin mi? Yeni toplam ${tl(prices.reduce((a, x) => a + x.price, 0))}, ödeme ${ep.dataset.edpay}.`)) return;
+      if (edHost !== 'dfxEd' && !window.confirm(`${edTk.customer_name} adisyonu düzeltilsin mi? Yeni toplam ${tl(prices.reduce((a, x) => a + x.price, 0))}, ödeme ${ep.dataset.edpay}.`)) return;
+      ep.disabled = true;
       try {
         await must(sb.rpc('edit_ticket', { p_id: edTk.id, p_pay: ep.dataset.edpay, p_staff: $('edB').value, p_prices: prices }));
-        flash = { title: `${edTk.customer_name} adisyonu düzeltildi.` }; $(edHost).innerHTML = ''; edTk = null; await refresh(); if (dfxKey) await reloadDebt();
-      } catch (err) { $('edErr').textContent = errText(err); }
+        if (edHost === 'dfxEd') { dOk = `${edTk.customer_name} borcu ${tl(prices.reduce((a, x) => a + x.price, 0))} olarak kaydedildi.`; dfxKey = null; dfx = null; }
+        flash = { title: edHost === 'dfxEd' ? `${edTk.customer_name} borcu ${tl(prices.reduce((a, x) => a + x.price, 0))} olarak kaydedildi.` : `${edTk.customer_name} adisyonu düzeltildi.` }; $(edHost).innerHTML = ''; edTk = null; await refresh(); await reloadDebt();
+      } catch (err) { $('edErr').textContent = errText(err); ep.disabled = false; }
       return;
     }
     if (e.target.closest('[data-eddel]') && edTk) {
@@ -753,7 +758,7 @@ function bind() {
     const dfb = e.target.closest('[data-dfix]');
     if (dfb) {
       if (dfxKey === dfb.dataset.dfix) { dfxKey = null; dfx = null; renderDebts(); return; }
-      dfxKey = dfb.dataset.dfix; dfx = null; renderDebts();
+      dfxKey = dfb.dataset.dfix; dfx = null; dOk = ''; renderDebts();
       try { dfx = await must(sb.rpc('debt_detail', { p_key: dfxKey })); } catch (err) { $('debtMsg').textContent = errText(err); dfx = { tickets: [], payments: [] }; }
       renderDebts(); if (dfx.tickets.length === 1) openEdit(dfx.tickets[0], 'dfxEd'); return;
     }
