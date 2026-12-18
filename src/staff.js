@@ -64,7 +64,9 @@ function render() {
     const pa = a.filter(t => t.pay !== 'Borç'), u = pa.reduce((x, t) => x + urunOf(t), 0) + cp1.reduce((x, y) => x + (y.urun || 0), 0);
     const paid = pa.reduce((x, t) => x + sum(t), 0), c = cp1.reduce((x, y) => x + y.amount, 0);
     const dbt = a.filter(t => t.pay === 'Borç').reduce((x, t) => x + sum(t), 0);
-    return `<div class="kpi"><span>${l} · hizmet cirom</span><b>${tl(paid + c - u)}</b><span>🛍 Ürün satışım: <span style="font-weight:600;color:var(--ink)">${tl(u)}</span></span><span>${a.length} adisyon${c ? ` · tahsil edilen borç ${tl(c)}` : ''}${dbt ? ` · borç bekleyen ${tl(dbt)}` : ''}</span></div>`;
+    const by = w => pa.filter(t => t.pay === w).reduce((x, t) => x + sum(t), 0) + cp1.filter(y => y.pay === w).reduce((x, y) => x + y.amount, 0);
+    const ka = by('Kart'), hv = by('Havale'), na = paid + c - ka - hv;
+    return `<div class="kpi"><span>${l} · hizmet cirom</span><b>${tl(paid + c - u)}</b><span>🛍 Ürün satışım: <span style="font-weight:600;color:var(--ink)">${tl(u)}</span></span><span class="pyl"><i>Nakit</i><b>${tl(na)}</b><i>Kart</i><b>${tl(ka)}</b><i>Havale</i><b>${tl(hv)}</b></span><span>${a.length} adisyon${c ? ` · tahsil edilen borç ${tl(c)}` : ''}${dbt ? ` · borç bekleyen ${tl(dbt)}` : ''}</span></div>`;
   }).join('');
   $('myAppts').innerHTML = appts.length ? appts.map(a => `<div class="tk"><header><b>${esc(hm(a.at))} · ${esc(a.customer_name)}${bt(a.phone)}</b><span class="tag">${esc(fmtD(a.day))}</span></header><p class="note" style="margin:6px 0 8px">${esc(a.service_name)} · ${a.duration} dk</p><button class="btn sm" data-fill="${a.id}">Bu randevudan adisyon aç</button></div>`).join('') : '<p class="empty">Onaylı randevun yok.</p>';
   const CP = [['gun', 'Bugün'], ['hafta', 'Bu hafta'], ['ay', 'Bu ay']];

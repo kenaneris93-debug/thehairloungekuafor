@@ -2449,3 +2449,22 @@ begin
 end $$;
 revoke execute on function public.undo_debt_payment(uuid) from public, anon;
 grant execute on function public.undo_debt_payment(uuid) to authenticated;
+
+-- ============================================================
+-- ÇALIŞAN BAŞINA NAKİT / KART / HAVALE
+-- Personel paneli: tahsil edilen borçların ödeme şekli de gelir (kendi Nakit/Kart/Havale toplamı için)
+-- ============================================================
+drop function if exists public.my_collections(timestamptz);
+create function public.my_collections(p_from timestamptz)
+returns table(paid_at timestamptz, amount int, urun int, pay text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if my_staff_id() is null then raise exception 'Yetki yok'; end if;
+  return query select a.paid_at, a.amount, coalesce(round(a.amount::numeric * s.u / nullif(s.tot, 0)), 0)::int, a.pay
+    from private.debt_alloc() a
+    left join (select i.ticket_id, sum(i.price) tot, coalesce(sum(i.price) filter (where i.product_id is not null), 0) u
+                 from ticket_items i group by i.ticket_id) s on s.ticket_id = a.ticket_id
+   where a.staff_id = my_staff_id() and a.paid_at >= p_from;
+end $$;
+revoke execute on function public.my_collections(timestamptz) from public, anon;
+grant execute on function public.my_collections(timestamptz) to authenticated;

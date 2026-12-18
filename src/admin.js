@@ -264,9 +264,9 @@ function render() {
   $('salonKpi').innerHTML = `<div class="kpi"><span>Salon cirosu${period === 'ozel' && RG.pr ? ` · ${esc(trK(RG.pr[0]))} – ${esc(trK(RG.pr[1]))}` : ''}</span><b>${tl(total)}</b>${list > total ? `<span>İndirim ${tl(list - total)}</span>` : ''}</div>${urun ? `<div class="kpi"><span>Hizmet</span><b>${tl(total - urun)}</b></div><div class="kpi"><span>🛍 Ürün satışı</span><b>${tl(urun)}</b><span>berber cirosuna girmez</span></div>` : ''}<div class="kpi"><span>Adisyon</span><b>${count}</b></div><div class="kpi"><span>Ortalama adisyon</span><b>${tl(count ? total / count : 0)}</b></div><div class="kpi"><span>Nakit</span><b>${tl(total - card - hav)}</b></div><div class="kpi"><span>Kart</span><b>${tl(card)}</b></div>${hav ? `<div class="kpi"><span>Havale / EFT</span><b>${tl(hav)}</b><span>hesaba geldi</span></div>` : ''}${debt ? `<div class="kpi"><span>Borç yazılan</span><b class="down">${tl(debt)}</b><span>ciroda değil; tahsil edilince girer</span></div>` : ''}`;
   const per = D.staff.filter(s => s.active || D.report.some(r => r.staff_id === s.id)).map(s => {
     const r = D.report.find(x => x.staff_id === s.id) || { total: 0, tickets: 0 };
-    return { n: s.name + (s.active ? '' : ' (ayrıldı)'), hz: r.total - (r.urun || 0), ur: r.urun || 0, k: r.tickets };
+    return { n: s.name + (s.active ? '' : ' (ayrıldı)'), hz: r.total - (r.urun || 0), ur: r.urun || 0, k: r.tickets, ka: r.card || 0, hv: r.havale || 0, na: r.total - (r.card || 0) - (r.havale || 0) };
   });
-  $('bars').innerHTML = staffTbl(per) + `<p class="note">Salon toplamı: <b>${tl(total)}</b>${urun ? ` (hizmet ${tl(total - urun)} + ürün ${tl(urun)})` : ''}. Her adisyon onu açan berberin cirosuna yazılır; ürün satışı berber cirosuna girmez, ayrı gösterilir. Borç yazılan adisyon ciroya tahsil edildiği gün girer.</p>` + prodReport();
+  $('bars').innerHTML = staffTbl(per) + payTbl(per) + `<p class="note">Salon toplamı: <b>${tl(total)}</b>${urun ? ` (hizmet ${tl(total - urun)} + ürün ${tl(urun)})` : ''}. Her adisyon onu açan berberin cirosuna yazılır; ürün satışı berber cirosuna girmez, ayrı gösterilir. Borç yazılan adisyon ciroya tahsil edildiği gün girer.</p>` + prodReport();
   $('closedTbl').innerHTML = '<tr><th>Zaman</th><th>Müşteri</th><th>Berber</th><th class="n">Tutar</th><th>Mesaj</th><th></th></tr>' + D.closed.map(t => {
     const lt = t.ticket_items.reduce((a, i) => a + i.list_price, 0);
     return `<tr><td style="white-space:nowrap">${fmtT(t.closed_at)}</td><td>${esc(t.customer_name)}${t.pay === 'Borç' ? '<span class="debt">Borç</span>' : ''}</td><td>${esc(stName(t.staff_id))}</td><td class="n">${tl(sum(t))}${lt !== sum(t) ? `<br><small class="note">liste ${tl(lt)}</small>` : ''}</td><td>${t.consent && t.phone ? `<a href="${esc(wa(t.phone, msgFor(t)))}" target="_blank" rel="noopener">Gönder</a>` : '<span class="note">İzin yok</span>'}</td><td><button class="btn sm ghost" style="color:var(--ink)" data-edtk="${t.id}">Düzelt</button>${t.edited_at ? '<br><span class="note">düzeltildi</span>' : ''}</td></tr>`;
@@ -328,6 +328,17 @@ function staffTbl(rows) {
     rows.map(r => `<tr><td><b>${esc(r.n)}</b>${r.k !== undefined ? `<br><small class="note">${r.k} adisyon</small>` : ''}</td><td class="n">${c(r.hz)}</td><td class="n">${c(r.ur)}</td><td class="n">${c(r.hz + r.ur)}</td></tr>`).join('') +
     `<tr class="dk-t"><th>Salon</th><th class="n">${tl(H)}</th><th class="n">${tl(U)}</th><th class="n">${tl(H + U)}</th></tr></table></div>`;
 }
+// Çalışan başına ödeme şekli: nakit / kart / havale (borç tahsilatı tahsil edildiği şekle yazılır)
+function payTbl(rows) {
+  rows = rows.filter(r => r.na || r.ka || r.hv);
+  if (!rows.length) return '';
+  const S = k => rows.reduce((a, r) => a + r[k], 0), c = v => v ? tl(v) : '<span class="note">—</span>';
+  return `<h4 style="margin:14px 0 6px">Ödeme şekline göre</h4><div class="scroll"><table class="stc pyt"><tr><th>Çalışan</th><th class="n">Nakit</th><th class="n">Kart</th><th class="n">Havale</th><th class="n">Toplam</th></tr>` +
+    rows.map(r => `<tr><td><b>${esc(r.n)}</b></td><td class="n">${c(r.na)}</td><td class="n">${c(r.ka)}</td><td class="n">${c(r.hv)}</td><td class="n">${tl(r.na + r.ka + r.hv)}</td></tr>`).join('') +
+    `<tr class="dk-t"><th>Salon</th><th class="n">${tl(S('na'))}</th><th class="n">${tl(S('ka'))}</th><th class="n">${tl(S('hv'))}</th><th class="n">${tl(S('na') + S('ka') + S('hv'))}</th></tr></table></div>`;
+}
+// period_report / week_report satırı: total = hizmet, ürün ayrı; kart ve havale ürünü de içerir
+const payRow = x => ({ n: ilk(x.name), ka: x.card || 0, hv: x.havale || 0, na: (x.total || 0) + (x.urun || 0) - (x.card || 0) - (x.havale || 0) });
 // Ürün satış raporu (Ciro raporu dönemi) ve düşük stok uyarısı
 function prodReport() {
   const L = D.prep || []; if (!L.length) return '';
@@ -344,7 +355,7 @@ function renderKasa() {
   $('dayBox').innerHTML = `<div class="dh"><div><h3>Bugün · ${esc(kisaT(D.today))}</h3><p class="note" style="margin:2px 0 0">${c ? `Gün kapatıldı (${esc(fmtT(c.closed_at))}). Bu güne adisyon ve gider eklenemez.` : 'Gün sonunda kasayı sayıp günü kapatın.'}</p></div>
     ${c ? `<button class="btn ghost sm" style="color:var(--ink)" data-reopen>Günü yeniden aç</button>` : `<button class="btn" data-closeday>Günü kapat</button>`}</div>
     <div class="kpis" style="margin:14px 0 0"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon${r.urun ? ` · hizmet ${tl(r.total - r.urun)} · 🛍 ürün ${tl(r.urun)}` : ''}</span></div><div class="kpi"><span>Nakit</span><b>${tl(r.cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(r.card)}</b></div>${r.havale ? `<div class="kpi"><span>Havale</span><b>${tl(r.havale)}</b><span>kasada değil</span></div>` : ''}<div class="kpi"><span>Gider</span><b>${tl(r.exp_total)}</b></div><div class="kpi hi"><span>Kasada olması gereken nakit</span><b>${tl(dayCash(r))}</b></div></div>
-    ${r.staff.some(x => x.total || x.urun) ? `<h4 style="margin:16px 0 6px">Çalışanlar · bugün</h4>${staffTbl(r.staff.filter(x => x.total || x.urun || x.tickets).map(x => ({ n: ilk(x.name), hz: x.total, ur: x.urun || 0, k: x.tickets })))}` : ''}
+    ${r.staff.some(x => x.total || x.urun) ? `<h4 style="margin:16px 0 6px">Çalışanlar · bugün</h4>${staffTbl(r.staff.filter(x => x.total || x.urun || x.tickets).map(x => ({ n: ilk(x.name), hz: x.total, ur: x.urun || 0, k: x.tickets })))}${payTbl(r.staff.map(payRow))}` : ''}
     ${r.adv_total ? `<p class="note" style="margin:10px 0 0">Bugün yazılan avans: <b>${tl(r.adv_total)}</b> — günlük kasadan düşülmez, haftalık kalandan düşer.</p>` : ''}
     ${r.debt || r.debt_in ? `<p class="note" style="margin:10px 0 0">Bugün borç yazılan: <b>${tl(r.debt)}</b> (ciroda ve kasada yok) · Bugün tahsil edilen borç: <b>${tl(r.debt_in)}</b> (ciroya ve kasaya girdi)</p>` : ''}
     ${(bkLast() ?? 99) >= 7 ? `<p class="note" style="margin:10px 0 0">💾 ${bkLast() === null ? 'Henüz yedek indirilmedi.' : `Son yedek ${bkLast()} gün önce.`} Ayarlar sekmesinden <b>Yedek indir</b>.</p>` : ''}
@@ -363,6 +374,7 @@ function renderKasa() {
     ${w.debt || w.debt_in || w.debt_open ? `<p class="note">Bu hafta borç yazılan ${tl(w.debt)} · tahsil edilen ${tl(w.debt_in)} · <b class="down">toplam açık borç ${tl(w.debt_open)}</b></p>` : ''}
     <h4>Personel cirosu</h4>
     ${staffTbl(w.staff.map(x => ({ n: ilk(x.name), hz: x.total, ur: x.urun || 0, k: x.tickets })))}
+    ${payTbl(w.staff.map(payRow))}
     ${w.open_tickets && thisWk ? `<p class="warn">${w.open_tickets} açık adisyon var; kapatılınca ciroya eklenir.</p>` : ''}
     <a class="btn ghost sm" style="color:var(--ink);margin-top:8px" href="https://wa.me/?text=${encodeURIComponent(weekText(w))}" target="_blank" rel="noopener">Raporu WhatsApp'ta paylaş</a>`;
 
