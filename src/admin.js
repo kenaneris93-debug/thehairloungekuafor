@@ -132,15 +132,18 @@ async function reloadDebt() {
   if (dfxKey && !debts.some(d => d.key === dfxKey)) { dfxKey = null; dfx = null; }
   renderDebts();
 }
+let cSort = localStorage.getItem('thl_csort') || 'az';
 async function loadCustomers() {
   loadLapsed();
   try { debts = await must(sb.rpc('debt_list')); if (dfxKey) await reloadDebt(); else renderDebts(); } catch (err) { $('debtMsg').textContent = errText(err); }
   try {
     custs = await must(sb.rpc('customer_list', { p_q: $('mQ').value }));
+    if (cSort === 'az') custs.sort((a, b) => a.name.localeCompare(b.name, 'tr', { sensitivity: 'base' }));
+    $('mSort').innerHTML = [['az', 'A–Z'], ['son', 'Son gelen']].map(([k, l]) => `<button class="chip" data-csort="${k}" aria-pressed="${cSort === k}">${l}</button>`).join('');
     $('mList').innerHTML = custs.length ? '<table><tr><th>Müşteri</th><th class="n">Geliş</th><th class="n">Toplam</th><th>Son geliş</th><th>Sıradaki randevu</th></tr>' +
       custs.map(c => `<tr class="pick" data-cust="${esc(c.key)}" tabindex="0"><td><b>${esc(c.name)}</b>${bt(c.phone)}<br><span class="note">${esc(c.phone)}${c.consent ? '' : ' · mesaj izni yok'}</span></td><td class="n">${c.visits}${c.noshows ? `<br><span class="warn">${c.noshows} gelmedi</span>` : ''}</td><td class="n">${tl(c.total)}</td><td>${c.last_visit ? esc(fmtT(c.last_visit)) : '—'}</td><td>${c.next_appt ? esc(fmtD(c.next_appt)) : '—'}</td></tr>`).join('') + '</table>'
       : '<p class="empty">Kayıt bulunamadı.</p>';
-    $('mInfo').textContent = `${custs.length} müşteri${custs.length === 300 ? ' (ilk 300 gösteriliyor, arama yapın)' : ''}. Kayıtlar telefon numarasına göre birleştirilir; telefonu olmayan kayıtlar listede yer almaz.`;
+    $('mInfo').textContent = `${custs.length} müşteri${custs.length === 1000 ? ' (son gelen 1000 gösteriliyor, arama yapın)' : ''}. Kayıtlar telefon numarasına göre birleştirilir; telefonu olmayan kayıtlar listede yer almaz.`;
   } catch (err) { $('mList').innerHTML = `<p class="err">${esc(errText(err))}</p>`; }
 }
 const ST_TR = { noshow: 'gelmedi', approved: 'onaylı', pending: 'onay bekliyor', rejected: 'reddedildi', cancelled: 'iptal', open: 'açık', closed: 'kapalı' };
@@ -732,6 +735,8 @@ function bind() {
       try { await must(sb.from('advances').delete().eq('id', x.id)); $('avErr').textContent = ''; } catch (err) { $('avErr').textContent = 'Silinemedi: ' + errText(err); }
       await refresh(); return;
     }
+    const cs = e.target.closest('[data-csort]');
+    if (cs) { cSort = cs.dataset.csort; localStorage.setItem('thl_csort', cSort); return loadCustomers(); }
     const lp = e.target.closest('[data-lp]');
     if (lp) { lpDays = +lp.dataset.lp; return loadLapsed(); }
     const et = e.target.closest('[data-edtk]');

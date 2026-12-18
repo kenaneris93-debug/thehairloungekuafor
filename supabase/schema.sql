@@ -816,7 +816,7 @@ begin
   group by ev.k
   having q = '' or bool_or(lower(ev.nm) like '%' || q || '%') or ev.k like '%' || regexp_replace(q, '\D', '', 'g') || '%' and regexp_replace(q, '\D', '', 'g') <> ''
   order by max(ev.ts) desc
-  limit 300;
+  limit 1000;
 end $$;
 
 revoke execute on function public.customer_list(text) from public, anon;
