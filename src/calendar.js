@@ -4,6 +4,11 @@ import { sb, $, num, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, err
 const PX = 1.3;           // dakika başına piksel
 const SNAP = 15;          // boş alana tıklayınca saat 15 dakikaya yuvarlanır
 
+// "Saç kesimi ×2 + Sakal kesimi" (veritabanındaki etiketle aynı)
+export function svcLabel(ids, services) {
+  const m = new Map(); for (const id of ids) m.set(id, (m.get(id) || 0) + 1);
+  return [...m].map(([id, n]) => ((services.find(s => s.id === id) || {}).name || '') + (n > 1 ? ' ×' + n : '')).join(' + ');
+}
 export function calendar(host, opt) {
   // opt: { admin: bool, myStaff: id|null, ctx: () => ({ settings, services, staff }), notify: flash => void, changed: () => Promise }
   const st = { view: 'gun', cur: new Date(), who: opt.myStaff || 'all', appts: [], edit: null, paid: new Set(), tk: new Map(), ns: new Map(), walk: [], blk: [] };
@@ -134,7 +139,8 @@ export function calendar(host, opt) {
       <div class="frm">
         <div><label for="aN">Müşteri adı</label><input id="aN" required value="${esc(v.customer_name || '')}" autocomplete="off"></div>
         <div><label for="aP">Telefon</label><input id="aP" inputmode="tel" placeholder="05xx xxx xx xx" value="${esc(v.phone || '')}"></div>
-        <div><label for="aS">Hizmet</label><select id="aS">${services.map(s => `<option value="${s.id}" ${s.id === v.service_id ? 'selected' : ''}>${esc(s.name)} · ${s.duration} dk</option>`).join('')}</select></div>
+        <div><label for="aS">Hizmet</label><select id="aS">${services.map(s => `<option value="${s.id}" ${s.id === v.service_id ? 'selected' : ''}>${esc(s.name)} · ${s.duration} dk</option>`).join('')}</select>
+          <div id="aEx"></div><div class="exadd"><button type="button" class="btn ghost sm" id="aExAdd" style="color:var(--ink)">+ İşlem ekle</button><span class="note" id="aDur"></span></div></div>
         <div><label for="aB">Berber</label><select id="aB" ${opt.myStaff ? 'disabled' : ''}>${staff.map(s => `<option value="${s.id}" ${s.id === v.staff_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
         <div><label for="aD">Gün</label><input id="aD" type="date" required value="${esc(v.day || ds(st.cur))}"></div>
         <div><label for="aT">Saat</label><input id="aT" type="time" step="300" required value="${esc(hm(v.at) || '10:00')}"></div>
@@ -154,6 +160,20 @@ export function calendar(host, opt) {
       <p class="err" id="aErr"></p>
     </form>`;
     $('cForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    // Ek işlemler (aynı işlem tekrar seçilebilir: baba + çocuk iki saç kesimi)
+    st.ex = (v.extra_services || []).filter(id => services.some(s => s.id === id));
+    const opts = id => services.map(s => `<option value="${s.id}" ${s.id === id ? 'selected' : ''}>${esc(s.name)} · ${s.duration} dk</option>`).join('');
+    const exDraw = () => {
+      $('aEx').innerHTML = st.ex.map((id, i) => `<div class="exrow"><select data-exi="${i}" aria-label="${i + 2}. işlem">${opts(id)}</select><button class="x" type="button" data-exrm="${i}" aria-label="${i + 2}. işlemi kaldır">✕</button></div>`).join('');
+      const dur = [$('aS').value, ...st.ex].reduce((a, id) => a + ((services.find(s => s.id === id) || {}).duration || 0), 0);
+      $('aDur').textContent = st.ex.length ? `${st.ex.length + 1} işlem · toplam ${dur} dk` : '';
+      $('aExAdd').hidden = st.ex.length >= 5;
+    };
+    exDraw();
+    $('aExAdd').onclick = () => { st.ex.push($('aS').value); exDraw(); };
+    $('aEx').addEventListener('change', e => { const i = e.target.dataset.exi; if (i !== undefined) { st.ex[+i] = e.target.value; exDraw(); } });
+    $('aEx').addEventListener('click', e => { const b = e.target.closest('[data-exrm]'); if (b) { st.ex.splice(+b.dataset.exrm, 1); exDraw(); } });
+    $('aS').addEventListener('change', exDraw);
     suggest({ name: $('aN'), phone: $('aP'), consent: $('aC'), onPick: c => {
       if (!x && c.last_service_id && services.some(s => s.id === c.last_service_id)) $('aS').value = c.last_service_id;
       if (!x && !opt.myStaff && c.last_staff_id && staff.some(s => s.id === c.last_staff_id) && !st.slotStaff) $('aB').value = c.last_staff_id;
@@ -174,25 +194,28 @@ export function calendar(host, opt) {
   }
 
   function checkout(x) {
-    const sv = opt.ctx().services.find(s => s.id === x.service_id);
+    const svs = opt.ctx().services, sv = svs.find(s => s.id === x.service_id);
+    const ids = [x.service_id, ...(x.extra_services || [])];
     st.edit = x;
     $('cForm').innerHTML = `<div class="box" id="coF" style="margin-bottom:16px">
       <h3>Adisyonu kapat</h3>
       <p style="margin:0 0 4px"><b>${esc(x.customer_name)}</b>${dbOf(x.phone)} · ${esc(fmtD(x.day))} ${esc(hm(x.at))}</p>
       <p class="note" style="margin:0 0 12px">${esc(x.service_name)} · Berber: <b>${esc(name(x.staff_id))}</b> (ciro bu berbere yazılır)</p>
-      <label for="coP">Tahsil edilen ücret (₺)${sv && sv.price_max ? ` · liste ${pr(sv)}` : ''}</label>
-      <input id="coP" type="text" inputmode="numeric" value="${sv ? sv.price : ''}">
+      ${ids.length > 1 ? `<p class="note" style="margin:0 0 6px">Her işlemin ücreti ayrı yazılır:</p>${ids.map((id, i) => { const s1 = svs.find(s => s.id === id); return `<label class="it" for="coP${i}"><span>${esc(s1?.name || 'Hizmet')}${s1?.price_max ? `<small>liste ${pr(s1)}</small>` : ''}</span><input id="coP${i}" data-cop="${i}" type="text" inputmode="numeric" value="${s1 ? s1.price : ''}"></label>`; }).join('')}<input id="coP" type="hidden" value="0">`
+        : `<label for="coP">Tahsil edilen ücret (₺)${sv && sv.price_max ? ` · liste ${pr(sv)}` : ''}</label>
+      <input id="coP" type="text" inputmode="numeric" value="${sv ? sv.price : ''}">`}
       <label for="coU">🛍 Ürün satışı (₺) <span class="note">— varsa; berber cirosuna girmez</span></label>
       <input id="coU" type="text" inputmode="numeric" placeholder="Ürün sattıysan tutarı yaz" autocomplete="off">
-      <div class="tot" style="margin:10px 0 0"><span>Toplam</span><span class="price" id="coT">${tl(sv ? sv.price : 0)}</span></div>
+      <div class="tot" style="margin:10px 0 0"><span>Toplam</span><span class="price" id="coT">${tl(ids.reduce((a, id) => a + ((svs.find(s => s.id === id) || {}).price || 0), 0))}</span></div>
       <p class="note" style="margin:14px 0 6px">Ödeme nasıl yapıldı?</p>
       <div class="paybar"><button class="btn" type="button" data-co="Nakit">Nakit</button><button class="btn" type="button" data-co="Kart">Kart</button><button class="btn" type="button" data-co="Havale">Havale</button><button class="btn borc" type="button" data-co="Borç">Borç yaz</button></div>
       <div class="btns" style="margin-top:10px"><button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Vazgeç</button></div>
       <p class="err" id="aErr"></p>
     </div>`;
     $('cForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    $('coF').addEventListener('input', () => { $('coT').textContent = tl(num($('coP').value) + num($('coU').value)); });
-    $('coP').focus(); $('coP').select();
+    const coSum = () => (ids.length > 1 ? [...document.querySelectorAll('[data-cop]')].reduce((a, el) => a + num(el.value), 0) : num($('coP').value));
+    $('coF').addEventListener('input', () => { $('coT').textContent = tl(coSum() + num($('coU').value)); });
+    const f0 = ids.length > 1 ? $('coP0') : $('coP'); f0.focus(); f0.select();
   }
 
   const msgOk = x => `Merhaba ${hitap(x.customer_name)}, ${fmtD(x.day)} saat ${hm(x.at)} için ${x.service_name} randevunuz oluşturuldu (berber: ${name(x.staff_id)}). The Hair Lounge, ${opt.ctx().settings.addr}`;
@@ -259,11 +282,13 @@ export function calendar(host, opt) {
     }
     const co = t.closest('[data-co]');
     if (co && x) {
-      const price = num($('coP').value), urun = num($('coU').value);
-      if (!/\d/.test($('coP').value)) { $('aErr').textContent = 'Ücreti girin.'; return; }
+      const multi = (x.extra_services || []).length > 0;
+      const prices = multi ? [...document.querySelectorAll('[data-cop]')].map(el => el.value) : null;
+      if (multi ? prices.some(v => !/\d/.test(v)) : !/\d/.test($('coP').value)) { $('aErr').textContent = 'Ücreti girin.'; return; }
+      const price = multi ? prices.reduce((a, v) => a + num(v), 0) : num($('coP').value), urun = num($('coU').value);
       host.querySelectorAll('[data-co]').forEach(b => { b.disabled = true; });
       try {
-        await must(sb.rpc('checkout_appointment', { p_id: x.id, p_pay: co.dataset.co, p_price: price, p_urun: urun }));
+        await must(sb.rpc('checkout_appointment', { p_id: x.id, p_pay: co.dataset.co, p_price: price, p_urun: urun, ...(multi ? { p_prices: prices.map(num) } : {}) }));
         $('cForm').innerHTML = ''; st.edit = null;
         opt.closed?.({ customer_name: x.customer_name, phone: x.phone, consent: x.consent, ticket_items: [{ price }, ...(urun ? [{ price: urun }] : [])] }, co.dataset.co);
         await opt.changed();
@@ -300,14 +325,14 @@ export function calendar(host, opt) {
     const p = {
       p_id: x ? x.id : null, p_name: $('aN').value.trim(), p_phone: $('aP').value.trim(), p_service: $('aS').value,
       p_staff: opt.myStaff || $('aB').value, p_day: $('aD').value, p_at: $('aT').value, p_consent: $('aC').checked,
+      p_extra: st.ex || [],
     };
     if (p.p_phone && p.p_phone.replace(/\D/g, '').length < 10) { $('aErr').textContent = 'Telefon numarası eksik görünüyor (boş da bırakabilirsiniz).'; return; }
     try {
       const newId = await must(sb.rpc('save_appointment', p));
       const nt = $('aNote').value.trim();
       if (p.p_phone && nt !== ($('aNote').dataset.orig || '')) { try { await must(sb.rpc('save_note', { p_phone: p.p_phone, p_note: nt })); } catch { /* not kaydedilemezse randevu yine kaydedilir */ } }
-      const sv = opt.ctx().services.find(s => s.id === p.p_service);
-      const saved = { id: newId || x?.id, customer_name: p.p_name, phone: p.p_phone, day: p.p_day, at: p.p_at, service_name: sv?.name || '', staff_id: p.p_staff };
+      const saved = { id: newId || x?.id, customer_name: p.p_name, phone: p.p_phone, day: p.p_day, at: p.p_at, service_name: svcLabel([p.p_service, ...p.p_extra], opt.ctx().services), staff_id: p.p_staff };
       tell(x ? `${p.p_name} randevusu güncellendi.` : `${p.p_name} randevusu takvime eklendi.`, saved, msgOk(saved));
       $('cForm').innerHTML = ''; st.edit = null;
       st.cur = pd(p.p_day);

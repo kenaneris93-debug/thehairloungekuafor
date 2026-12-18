@@ -16,7 +16,7 @@ async function load(sh = {}) {
     must(sb.from('services').select('id,name,price,price_max,duration').eq('active', true).order('sort')),
     must(sb.from('tickets').select('id,appointment_id,customer_name,status,pay,opened_at,closed_at,phone,ticket_items(id,service_name,price,product_id)')
       .eq('staff_id', me.id).or(`status.eq.open,closed_at.gte."${monthStart}"`).order('opened_at', { ascending: false })),
-    must(sb.from('appointments').select('id,customer_name,phone,service_id,service_name,day,at,duration,consent')
+    must(sb.from('appointments').select('id,customer_name,phone,service_id,extra_services,service_name,day,at,duration,consent')
       .eq('staff_id', me.id).eq('status', 'approved').gte('day', ds(new Date())).order('day').order('at').limit(20)),
     must(sb.from('settings').select('hours,addr').eq('id', 1).single()),
     must(sb.from('staff').select('id,name,active').order('sort')),
@@ -39,9 +39,9 @@ async function load(sh = {}) {
 function renderPicked() {
   const svc = id => services.find(s => s.id === id) || {};
   if (!$('pickPr').contains(document.activeElement)) {
-    $('pickPr').innerHTML = picked.filter(x => !x.pid && svc(x.id).price_max).map(x => {
+    $('pickPr').innerHTML = picked.filter(x => !x.pid).map(x => {
       const s = svc(x.id);
-      return `<label for="pp-${s.id}">${esc(s.name)} fiyatı (${pr(s)})</label><input id="pp-${s.id}" type="text" inputmode="numeric" value="${x.p}" data-pp="${s.id}">`;
+      return `<div class="set pq"><span>${esc(s.name)}${s.price_max ? `<small class="note"> (${pr(s)})</small>` : ''}</span><input type="number" min="1" max="6" value="${x.q || 1}" data-psq="${s.id}" aria-label="${esc(s.name)} adet">${s.price_max ? `<input id="pp-${s.id}" type="text" inputmode="numeric" value="${x.p}" data-pp="${s.id}" aria-label="${esc(s.name)} fiyatı">` : `<span class="note">${tl(x.p)}</span>`}<span class="note">adet</span></div>`;
     }).join('') + picked.filter(x => x.pid).map(x => {
       const v = products.find(y => y.id === x.pid);
       return `<div class="set pq" style="grid-template-columns:minmax(0,1fr) 4.5em auto"><span>🛍 ${esc(v.name)}</span><input type="number" min="1" max="20" value="${x.q}" data-pq="${v.id}" aria-label="${esc(v.name)} adet"><span class="note">× ${tl(v.price)}</span></div>`;
@@ -116,7 +116,8 @@ function bind() {
   $('pickPr').addEventListener('input', e => {
     const d = e.target.dataset;
     if (d.pq) { const x = picked.find(v => v.pid === d.pq); if (x) { x.q = Math.max(1, Math.min(20, num(e.target.value) || 1)); renderPicked(); } return; }
-    const x = picked.find(v => v.id === d.pp);
+    if (d.psq) { const x = picked.find(v => !v.pid && v.id === d.psq); if (x) { x.q = Math.max(1, Math.min(6, num(e.target.value) || 1)); renderPicked(); } return; }
+    const x = picked.find(v => !v.pid && v.id === d.pp);
     if (x) { x.p = num(e.target.value); renderPicked(); }
   });
   $('myOpen').addEventListener('change', async e => {
@@ -144,8 +145,11 @@ function bind() {
     const a = appts.find(x => x.id === b.dataset.fill);
     fromAppt = a.id;
     $('cName').value = a.customer_name; $('cPhone').value = a.phone; $('cMk').checked = !!a.consent;
-    const s = services.find(x => x.id === a.service_id);
-    if (s && !picked.some(x => x.id === s.id)) picked.push({ id: s.id, p: s.price });
+    for (const id of [a.service_id, ...(a.extra_services || [])]) {
+      const s = services.find(x => x.id === id); if (!s) continue;
+      const y = picked.find(x => !x.pid && x.id === s.id);
+      if (y) y.q = (y.q || 1) + 1; else picked.push({ id: s.id, p: s.price, q: 1 });
+    }
     render(); $('tkBox').hidden = false; $('tkBox').scrollIntoView({ behavior: 'smooth' });
   });
   suggest({ name: $('cName'), phone: $('cPhone'), consent: $('cMk') });
@@ -166,7 +170,7 @@ function bind() {
     busy = true; $('formMsg').textContent = 'Kaydediliyor…';
     const { error } = await sb.rpc('open_ticket', {
       p_name: n, p_phone: p, p_consent: $('cMk').checked,
-      p_items: [...picked.flatMap(x => x.pid ? Array.from({ length: x.q || 1 }, () => ({ product_id: x.pid })) : [{ service_id: x.id, price: x.p }]), ...(ur ? [{ urun: ur }] : [])], p_appointment: fromAppt,
+      p_items: [...picked.flatMap(x => x.pid ? Array.from({ length: x.q || 1 }, () => ({ product_id: x.pid })) : Array.from({ length: x.q || 1 }, () => ({ service_id: x.id, price: x.p }))), ...(ur ? [{ urun: ur }] : [])], p_appointment: fromAppt,
     });
     busy = false;
     if (error) { $('formMsg').textContent = errText(error); return; }

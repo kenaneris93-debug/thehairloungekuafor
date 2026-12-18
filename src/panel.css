@@ -151,3 +151,6 @@ select.addpr{margin:0 0 10px;max-width:100%;min-height:40px}
 .addur input{min-height:40px;padding:6px 10px}
 table.stc td,table.stc th{padding:8px 6px}
 table.stc{font-size:15px}
+/* Randevuda ek işlemler */
+.exrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
+.exadd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}

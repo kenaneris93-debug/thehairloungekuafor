@@ -2231,3 +2231,132 @@ begin
 end $$;
 revoke execute on function public.checkout_appointment(uuid, text, int, int) from public, anon;
 grant execute on function public.checkout_appointment(uuid, text, int, int) to authenticated;
+
+-- ============================================================
+-- RANDEVUDA BİRDEN FAZLA İŞLEM (aynı işlem birden çok kez: baba + çocuk iki saç kesimi)
+-- service_id = ilk işlem; extra_services = ek işlemler (tekrar edebilir). service_name etiket, duration toplam süre.
+-- ============================================================
+alter table public.appointments add column if not exists extra_services uuid[] not null default '{}';
+
+-- "Saç kesimi ×2 + Sakal kesimi" etiketi (seçim sırasıyla)
+create or replace function private.svc_label(p_ids uuid[]) returns text
+language sql stable security definer set search_path = public as $$
+  select string_agg(s.name || case when g.n > 1 then ' ×' || g.n else '' end, ' + ' order by g.o)
+    from (select id, count(*) n, min(o) o from unnest(p_ids) with ordinality u(id, o) group by id) g
+    join services s on s.id = g.id
+$$;
+
+drop function if exists public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean);
+create or replace function public.save_appointment(p_id uuid, p_name text, p_phone text, p_service uuid, p_staff uuid, p_day date, p_at time, p_consent boolean, p_extra uuid[] default '{}')
+returns uuid language plpgsql security definer set search_path = public as $$
+declare sv services; m int; dur int; lbl text; ids uuid[]; ex uuid[] := coalesce(p_extra, '{}'); new_id uuid; adm boolean := is_admin(); me uuid := my_staff_id();
+begin
+  if not adm then
+    if me is null then raise exception 'Yetki yok'; end if;
+    if p_staff is distinct from me then raise exception 'Sadece kendi takviminize randevu yazabilirsiniz'; end if;
+    if p_id is not null and not exists (select 1 from appointments where id = p_id and staff_id = me) then
+      raise exception 'Bu randevu size ait değil'; end if;
+  end if;
+  select * into sv from services where id = p_service;
+  if not found then raise exception 'Hizmet bulunamadı'; end if;
+  if cardinality(ex) > 5 then raise exception 'Bir randevuya en fazla 6 işlem yazılabilir'; end if;
+  ids := array[p_service] || ex;
+  if exists (select 1 from unnest(ex) e where not exists (select 1 from services s where s.id = e)) then raise exception 'Hizmet bulunamadı'; end if;
+  select sum(s.duration)::int into dur from unnest(ids) u(id) join services s on s.id = u.id;
+  lbl := private.svc_label(ids);
+  if not exists (select 1 from staff where id = p_staff and active) then raise exception 'Berber bulunamadı'; end if;
+  if length(trim(coalesce(p_name, ''))) < 2 then raise exception 'Müşteri adı eksik'; end if;
+  m := extract(epoch from p_at)::int / 60;
+  if exists (select 1 from appointments x where x.staff_id = p_staff and x.day = p_day and x.status = 'approved'
+      and (p_id is null or x.id <> p_id)
+      and m < extract(epoch from x.at)::int / 60 + x.duration
+      and extract(epoch from x.at)::int / 60 < m + dur) then
+    raise exception 'Bu berberin o saatte başka randevusu var';
+  end if;
+  if p_id is null then
+    insert into appointments(customer_name, phone, service_id, service_name, extra_services, staff_id, day, at, duration, status, consent)
+      values (trim(p_name), trim(coalesce(p_phone, '')), sv.id, lbl, ex, p_staff, p_day, p_at, dur, 'approved', coalesce(p_consent, false))
+      returning id into new_id;
+    return new_id;
+  end if;
+  update appointments set customer_name = trim(p_name), phone = trim(coalesce(p_phone, '')), service_id = sv.id, extra_services = ex,
+      service_name = lbl, staff_id = p_staff, day = p_day, at = p_at, duration = dur, consent = coalesce(p_consent, false)
+    where id = p_id and status in ('pending', 'approved');
+  if not found then raise exception 'Randevu bulunamadı'; end if;
+  return p_id;
+end $$;
+revoke execute on function public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean, uuid[]) from public, anon;
+grant execute on function public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean, uuid[]) to authenticated;
+
+-- Randevudan kapat: her işlem ayrı kalem; p_prices verilirse işlem sırasıyla fiyatlar (yoksa tek işlemde p_price)
+drop function if exists public.checkout_appointment(uuid, text, int, int);
+create or replace function public.checkout_appointment(p_id uuid, p_pay text, p_price int, p_urun int default 0, p_prices int[] default null)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare a appointments; tid uuid; ids uuid[]; i int; pr int; sv services;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_pay not in ('Kart','Nakit','Havale','Borç') then raise exception 'Ödeme şekli geçersiz'; end if;
+  if coalesce(p_urun, 0) < 0 or p_urun > 100000 then raise exception 'Ürün tutarı geçersiz'; end if;
+  select * into a from appointments where id = p_id for update;
+  if not found or a.status <> 'approved' then raise exception 'Onaylı randevu bulunamadı'; end if;
+  if a.staff_id is null then raise exception 'Randevunun berberi yok'; end if;
+  if exists (select 1 from tickets where appointment_id = p_id) then raise exception 'Bu randevunun adisyonu zaten var'; end if;
+  ids := array[a.service_id] || coalesce(a.extra_services, '{}');
+  if p_prices is not null and cardinality(p_prices) <> cardinality(ids) then raise exception 'Fiyat sayısı işlem sayısıyla uyuşmuyor'; end if;
+  if p_prices is null and (p_price is null or p_price < 0) then raise exception 'Fiyat geçersiz'; end if;
+  if exists (select 1 from unnest(p_prices) x where x is null or x < 0) then raise exception 'Fiyat geçersiz'; end if;
+  insert into tickets(staff_id, appointment_id, customer_name, phone, consent, status, pay, closed_at, closed_by)
+    values (a.staff_id, a.id, a.customer_name, a.phone, a.consent, 'closed', p_pay, now(), auth.uid())
+    returning id into tid;
+  if p_prices is null and cardinality(ids) = 1 or a.service_id is null then
+    select * into sv from services where id = a.service_id;
+    insert into ticket_items(ticket_id, service_name, list_price, price)
+      values (tid, a.service_name, coalesce(sv.price, p_price), p_price);
+  else
+    for i in 1 .. cardinality(ids) loop
+      select * into sv from services where id = ids[i];
+      pr := coalesce(p_prices[i], case when i = 1 then p_price else sv.price end);
+      insert into ticket_items(ticket_id, service_name, list_price, price) values (tid, coalesce(sv.name, 'Hizmet'), coalesce(sv.price, pr), pr);
+    end loop;
+  end if;
+  if coalesce(p_urun, 0) > 0 then
+    insert into ticket_items(ticket_id, service_name, list_price, price, product_id)
+      values (tid, 'Ürün', p_urun, p_urun, 'a0000000-0000-0000-0000-0000000000a1');
+  end if;
+  return tid;
+end $$;
+revoke execute on function public.checkout_appointment(uuid, text, int, int, int[]) from public, anon;
+grant execute on function public.checkout_appointment(uuid, text, int, int, int[]) to authenticated;
+
+-- Siteden talep: ek işlemler (en fazla 3 ek, tekrar edebilir); süre toplam, boş saat toplam süreye göre
+drop function if exists public.request_appointment(text, text, uuid, uuid, date, time, boolean);
+create or replace function public.request_appointment(p_name text, p_phone text, p_service uuid, p_staff uuid, p_day date, p_at time, p_consent boolean, p_extra uuid[] default '{}')
+returns uuid language plpgsql security definer set search_path = public as $$
+declare sv services; sid uuid; new_id uuid; pend int; ex uuid[] := coalesce(p_extra, '{}'); ids uuid[]; dur int;
+begin
+  select * into sv from services where id = p_service and active;
+  if not found then raise exception 'Hizmet bulunamadı'; end if;
+  if cardinality(ex) > 3 then raise exception 'Online randevuda en fazla 4 işlem seçilebilir'; end if;
+  if exists (select 1 from unnest(ex) e where not exists (select 1 from services s where s.id = e and s.active)) then raise exception 'Hizmet bulunamadı'; end if;
+  ids := array[p_service] || ex;
+  select sum(s.duration)::int into dur from unnest(ids) u(id) join services s on s.id = u.id;
+  if p_day < salon_today() or p_day > salon_today() + 30 then raise exception 'Geçersiz tarih'; end if;
+  if p_day = salon_today() and extract(epoch from p_at)::int / 60 <= salon_now_min() + 30 then
+    raise exception 'Bu saat geçti'; end if;
+  if extract(minute from p_at)::int % 30 <> 0 then raise exception 'Geçersiz saat'; end if;
+  select count(*) into pend from appointments
+    where regexp_replace(phone, '\D', '', 'g') = regexp_replace(p_phone, '\D', '', 'g') and status = 'pending';
+  if pend >= 3 then raise exception 'Bu numarayla bekleyen çok fazla talep var'; end if;
+  if p_staff is not null then
+    if not slot_ok(p_staff, p_day, p_at, dur) then raise exception 'Seçilen saat dolu'; end if;
+    sid := p_staff;
+  else
+    select id into sid from staff where active and slot_ok(id, p_day, p_at, dur) order by sort, name limit 1;
+    if sid is null then raise exception 'Seçilen saat dolu'; end if;
+  end if;
+  insert into appointments(customer_name, phone, service_id, service_name, extra_services, staff_id, day, at, duration, consent)
+    values (trim(p_name), trim(p_phone), sv.id, private.svc_label(ids), ex, sid, p_day, p_at, dur, coalesce(p_consent, false))
+    returning id into new_id;
+  return new_id;
+end $$;
+grant execute on function public.request_appointment(text, text, uuid, uuid, date, time, boolean, uuid[]) to anon, authenticated;

@@ -263,7 +263,7 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
 
 // Özel kapalı gün
 {
-  const day = (await db.query(`select (salon_today() + 9)::text d`)).rows[0].d;
+  const day = (await db.query(`select (salon_today() + case when extract(dow from salon_today() + 9) = 0 then 10 else 9 end)::text d`)).rows[0].d;
   await db.query(`update settings set closed_days = $1`, [JSON.stringify([day])]);
   const e = await fails_('anon', null, `select request_appointment('Bayram Müşteri','0532 444 33 22',$1,null,$2,'11:00',false)`, [svc, day]);
   ok(!!e && /kapalı/.test(e), 'Kapalı güne siteden randevu alınmaz');
@@ -635,6 +635,34 @@ console.log('\nÜrün tutarı');
   const c1 = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [today])).rows[0].r;
   ok((await db.query(`select count(*)::int c from ticket_items where ticket_id=$1`, [ck])).rows[0].c === 2 && c1.urun === c0.urun + 350 && c1.staff.find(x => x.id === mert).total === c0.staff.find(x => x.id === mert).total + 1000, 'Randevudan kapatırken ürün tutarı ayrı yazılır');
   ok((await as('authenticated', ADMIN, `select count(*)::int c from product_list() where active`)).rows[0].c === (await db.query(`select count(*)::int c from products where active`)).rows[0].c, 'Genel ürün kaydı listede görünmez');
+}
+
+// ---------- Randevuda birden fazla işlem ----------
+console.log('\nÇoklu işlem');
+{
+  const mert = (await db.query(`select id from staff where name='Mert'`)).rows[0].id;
+  const S1 = (await db.query(`select price, duration from services where id=$1`, [svc])).rows[0];
+  const S2 = (await db.query(`select price, duration from services where id=$1`, [sakal])).rows[0];
+  const d = (await db.query(`select (salon_today() + 30)::text d`)).rows[0].d;
+  const id = (await as('authenticated', MERT, `select save_appointment(null,'Baba Oğul','0532 444 33 22',$1,$2,$3,'11:00',false,$4) id`, [svc, mert, d, [svc, sakal]])).rows[0].id;
+  const ap = (await db.query(`select service_name, duration, extra_services from appointments where id=$1`, [id])).rows[0];
+  ok(ap.duration === 2 * S1.duration + S2.duration, 'Süre işlemlerin toplamı');
+  ok(ap.service_name === 'Saç kesimi ×2 + Sakal kesimi', 'Etiket: ' + ap.service_name);
+  ok(!!(await fails_('authenticated', ADMIN, `select save_appointment(null,'Çakışan','',$1,$2,$3,$4,false)`, [svc, mert, d, `11:${String(2 * S1.duration - 60 + 10).padStart(2, '0')}`])) || 2 * S1.duration < 70, 'Toplam süre çakışma kontrolünde kullanılır');
+  const one = (await as('authenticated', ADMIN, `select save_appointment(null,'Tek İşlem','',$1,$2,$3,'18:00',false) id`, [svc, mert, d])).rows[0].id;
+  ok((await db.query(`select extra_services, duration from appointments where id=$1`, [one])).rows[0].duration === S1.duration, 'Ek işlemsiz randevu eskisi gibi');
+  ok(!!(await fails_('authenticated', ADMIN, `select checkout_appointment($1,'Nakit',0,0,$2)`, [id, [1000]])), 'Fiyat sayısı uyuşmazsa reddedilir');
+  const tk = (await as('authenticated', ADMIN, `select checkout_appointment($1,'Nakit',0,0,$2) id`, [id, [1000, 800, 500]])).rows[0].id;
+  const it = (await db.query(`select service_name, price from ticket_items where ticket_id=$1 order by price desc`, [tk])).rows;
+  ok(it.length === 3 && it.map(x => x.price).join() === '1000,800,500' && it[0].service_name === 'Saç kesimi', 'Her işlem ayrı kalem, kendi fiyatıyla');
+  const tk1 = (await as('authenticated', ADMIN, `select checkout_appointment($1,'Kart',$2) id`, [one, S1.price])).rows[0].id;
+  const d2 = (await db.query(`select (salon_today() + case when extract(dow from salon_today() + 12) = 0 then 13 else 12 end)::text d`)).rows[0].d;
+  const rq = (await as('anon', null, `select request_appointment('Site Baba','0532 444 33 77',$1,$2,$3,'14:00',false,$4) id`, [svc, mert, d2, [svc]])).rows[0].id;
+  const ra = (await db.query(`select duration, service_name, status from appointments where id=$1`, [rq])).rows[0];
+  ok(ra.duration === 2 * S1.duration && ra.service_name === 'Saç kesimi ×2' && ra.status === 'pending', 'Siteden iki saç kesimi talebi');
+  ok(!!(await fails_('anon', null, `select request_appointment('Fazla','0532 444 33 78',$1,null,$2,'16:00',false,$3)`, [svc, d2, [svc, svc, svc, svc]])), 'Siteden en fazla 4 işlem');
+  ok((await as('anon', null, `select request_appointment('Tek Site','0532 444 33 79',$1,null,$2,'17:00',false) id`, [svc, d2])).rows.length === 1, 'Siteden tek işlem eskisi gibi');
+  ok((await db.query(`select count(*)::int c from ticket_items where ticket_id=$1`, [tk1])).rows[0].c === 1, 'Tek işlem eski çağrıyla kapanır');
 }
 
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');

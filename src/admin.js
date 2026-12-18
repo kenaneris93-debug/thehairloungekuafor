@@ -195,9 +195,9 @@ function renderTk() {
 function renderTkPrices() {
   const svc = id => D.services.find(v => v.id === id) || {};
   if (!$('tPr').contains(document.activeElement)) {
-    $('tPr').innerHTML = picked.filter(x => !x.pid && svc(x.id).price_max).map(x => {
+    $('tPr').innerHTML = picked.filter(x => !x.pid).map(x => {
       const v = svc(x.id);
-      return `<label for="tp-${v.id}">${esc(v.name)} fiyatı (${pr(v)})</label><input id="tp-${v.id}" type="text" inputmode="numeric" value="${x.p}" data-tp="${v.id}">`;
+      return `<div class="set pq"><span>${esc(v.name)}${v.price_max ? `<small class="note"> (${pr(v)})</small>` : ''}</span><input type="number" min="1" max="6" value="${x.q || 1}" data-tsq="${v.id}" aria-label="${esc(v.name)} adet">${v.price_max ? `<input id="tp-${v.id}" type="text" inputmode="numeric" value="${x.p}" data-tp="${v.id}" aria-label="${esc(v.name)} fiyatı">` : `<span class="note">${tl(x.p)}</span>`}<span class="note">adet</span></div>`;
     }).join('') + picked.filter(x => x.pid).map(x => {
       const v = D.products.find(y => y.id === x.pid);
       return `<div class="set pq"><span>🛍 ${esc(v.name)}</span><label class="sr" for="tq-${v.id}">Adet</label><input id="tq-${v.id}" type="number" min="1" max="20" value="${x.q}" data-tq="${v.id}" aria-label="${esc(v.name)} adet"><input type="text" inputmode="numeric" value="${x.p}" data-tpu="${v.id}" aria-label="${esc(v.name)} birim fiyatı"><span class="note">₺/adet</span></div>`;
@@ -800,9 +800,10 @@ function bind() {
   });
   $('tPr').addEventListener('input', e => {
     const d = e.target.dataset;
-    const x = d.tp ? picked.find(v => v.id === d.tp) : picked.find(v => v.pid && v.pid === (d.tq || d.tpu));
+    const x = d.tp || d.tsq ? picked.find(v => !v.pid && v.id === (d.tp || d.tsq)) : picked.find(v => v.pid && v.pid === (d.tq || d.tpu));
     if (!x) return;
-    if (d.tq) x.q = Math.max(1, Math.min(20, num(e.target.value) || 1)); else x.p = num(e.target.value);
+    if (d.tsq) x.q = Math.max(1, Math.min(6, num(e.target.value) || 1));
+    else if (d.tq) x.q = Math.max(1, Math.min(20, num(e.target.value) || 1)); else x.p = num(e.target.value);
     renderTkPrices();
   });
   suggest({ name: $('tN'), phone: $('tP'), consent: $('tC'), onPick: c => { if (c.last_staff_id && D.staff.some(x => x.id === c.last_staff_id && x.active) && !$('tB').value) $('tB').value = c.last_staff_id; } });
@@ -823,7 +824,7 @@ function bind() {
     }
     busyTk = true; msg('Kaydediliyor…');
     try {
-      const id = await must(sb.rpc('open_ticket', { p_name: n, p_phone: p, p_consent: $('tC').checked, p_items: [...picked.flatMap(x => x.pid ? Array.from({ length: x.q || 1 }, () => ({ product_id: x.pid, price: x.p })) : [{ service_id: x.id, price: x.p }]), ...(ur ? [{ urun: ur }] : [])], p_appointment: null, p_staff: $('tB').value }));
+      const id = await must(sb.rpc('open_ticket', { p_name: n, p_phone: p, p_consent: $('tC').checked, p_items: [...picked.flatMap(x => x.pid ? Array.from({ length: x.q || 1 }, () => ({ product_id: x.pid, price: x.p })) : Array.from({ length: x.q || 1 }, () => ({ service_id: x.id, price: x.p }))), ...(ur ? [{ urun: ur }] : [])], p_appointment: null, p_staff: $('tB').value }));
       const t = { customer_name: n || 'Ürün satışı', phone: p, consent: $('tC').checked, ticket_items: [...picked.flatMap(x => Array.from({ length: x.q || 1 }, () => ({ price: x.p }))), ...(ur ? [{ price: ur }] : [])] };
       if (pay) {
         const items = await must(sb.from('ticket_items').select('id,price').eq('ticket_id', id));

@@ -8,7 +8,12 @@ const PHOTOS = [
 ];
 
 let S = { settings: null, services: [], staff: [], busy: [] };
-const bk = { svc: null, staff: 'any', date: null, time: null };
+const bk = { svc: null, extra: [], staff: 'any', date: null, time: null };
+// Seçilen tüm işlemler (ilk + ek; aynı işlem tekrar edebilir) ve toplam süre / fiyat
+const bkIds = () => [bk.svc, ...bk.extra];
+const bkDur = () => bkIds().reduce((a, id) => a + ((S.services.find(s => s.id === id) || {}).duration || 0), 0);
+const bkPrice = () => { const L = bkIds().map(id => S.services.find(s => s.id === id)).filter(Boolean); const lo = L.reduce((a, s) => a + s.price, 0), hi = L.reduce((a, s) => a + (s.price_max || s.price), 0); return pr({ price: lo, price_max: hi > lo ? hi : null }); };
+const bkLabel = () => { const m = new Map(); for (const id of bkIds()) m.set(id, (m.get(id) || 0) + 1); return [...m].map(([id, n]) => ((S.services.find(s => s.id === id) || {}).name || '') + (n > 1 ? ' ×' + n : '')).join(' + '); };
 
 async function load() {
   const [settings, services, staff] = await Promise.all([
@@ -32,7 +37,8 @@ function clash(st, date, t, dur) {
 function slots(date, svcId, stId) {
   const d = pd(date), h = (S.settings.hours || [])[wd(d)];
   if (!h || !h.open || (S.settings.closed_days || []).includes(date)) return [];
-  const sv = S.services.find(s => s.id === svcId); if (!sv) return [];
+  if (!S.services.some(s => s.id === svcId)) return [];
+  const sv = { duration: bkDur() };
   const now = new Date(), today = date === ds(now), nowM = now.getHours() * 60 + now.getMinutes();
   const res = new Map();
   for (const st of (stId === 'any' ? S.staff : S.staff.filter(s => s.id === stId))) {
@@ -104,9 +110,12 @@ function openNow() {
 function renderBook() {
   if (!S.services.length) { $('bookF').innerHTML = '<p class="empty">Şu an online randevu alınamıyor. Lütfen WhatsApp\'tan yazın.</p>'; return; }
   if (!bk.svc || !S.services.some(s => s.id === bk.svc)) bk.svc = S.services[0].id;
+  bk.extra = bk.extra.filter(id => S.services.some(s => s.id === id));
   renderSvcs();
-  const s = svcName(bk.svc);
-  $('bSel').innerHTML = `<span><b>${esc(s.name)}</b><small>${s.duration} dk · ${pr(s)}</small></span><a href="#hizmetler" data-change-svc>Değiştir</a>`;
+  const s = svcName(bk.svc), one = !bk.extra.length;
+  $('bSel').innerHTML = `<span><b>${esc(one ? s.name : bkLabel())}</b><small>${bkDur()} dk · ${bkPrice()}</small></span><a href="#hizmetler" data-change-svc>Değiştir</a>` +
+    (bk.extra.length ? `<div class="bk-ex">${bk.extra.map((id, i) => `<span class="cd">+ ${esc((svcName(id) || {}).name || '')}<button type="button" class="x" data-xrm="${i}" aria-label="${esc((svcName(id) || {}).name || '')} işlemini çıkar">✕</button></span>`).join('')}</div>` : '') +
+    (bk.extra.length < 3 ? `<label class="bk-add"><span class="sr-only">Başka işlem ekle</span><select data-addx><option value="">+ İşlem ekle (örn. çocuğa saç kesimi)</option>${S.services.map(v => `<option value="${v.id}">${esc(v.name)} · ${v.duration} dk · ${pr(v)}</option>`).join('')}</select></label>` : '');
   $('bSt').innerHTML = `<button type="button" class="any" data-st="any" aria-pressed="${bk.staff === 'any'}"><i>✦</i>Fark etmez</button>` + S.staff.map(x => `<button type="button" data-st="${x.id}" aria-pressed="${x.id === bk.staff}"><i>${ini(x.name)}</i>${esc((x.name || '').split(' ')[0])}</button>`).join('');
   const days = []; const d = new Date();
   for (let i = 0; i < 14; i++) { const x = new Date(d); x.setDate(d.getDate() + i); days.push(x); }
@@ -142,6 +151,8 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-change-svc]')) { e.preventDefault(); closeBook(); $('hizmetler').scrollIntoView({ behavior: 'smooth' }); }
 });
 
+$('bSel').addEventListener('change', e => { const sl = e.target.closest('[data-addx]'); if (!sl || !sl.value) return; bk.extra.push(sl.value); bk.date = null; bk.time = null; renderBook(); });
+$('bSel').addEventListener('click', e => { const b = e.target.closest('[data-xrm]'); if (!b) return; bk.extra.splice(+b.dataset.xrm, 1); bk.date = null; bk.time = null; renderBook(); });
 $('bSt').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b) return; bk.staff = b.dataset.st; bk.date = null; renderBook(); });
 $('bDays').addEventListener('click', e => { const b = e.target.closest('[data-day]'); if (!b) return; bk.date = b.dataset.day; bk.time = null; renderBook(); });
 $('bSlots').addEventListener('click', e => { const b = e.target.closest('[data-time]'); if (!b) return; bk.time = b.dataset.time; renderBook(); });
@@ -150,11 +161,11 @@ $('bSlots').addEventListener('click', e => { const b = e.target.closest('[data-t
 let sending = false;
 const stName = () => bk.staff === 'any' ? 'Fark etmez (ilk müsait berber)' : ((S.staff.find(x => x.id === bk.staff) || {}).name || '');
 function showReview(done) {
-  const s = svcName(bk.svc), name = $('bName').value.trim(), phone = $('bPhone').value.trim();
+  const name = $('bName').value.trim(), phone = $('bPhone').value.trim();
   const row = (l, v, k) => `<div class="bkr"><span>${l}</span><b>${esc(v)}</b>${done ? '' : `<button type="button" data-fix="${k}">Düzelt</button>`}</div>`;
   $('bRev').innerHTML = (done ? `<div class="done"><b>✓ Randevu talebiniz alındı.</b><br><span class="note">Salon onayladığında WhatsApp'tan bilgi verilecek. Değişiklik için WhatsApp'tan yazabilirsiniz.</span></div>`
       : '<h4>Randevu özeti</h4><p class="note" style="margin:0 0 6px">Bilgileri kontrol edin. Yanlış olanı "Düzelt" ile değiştirin.</p>') +
-    row('Ad soyad', name, 'name') + row('Telefon', phone, 'phone') + row('Hizmet', `${s.name} · ${s.duration} dk · ${pr(s)}`, 'svc') +
+    row('Ad soyad', name, 'name') + row('Telefon', phone, 'phone') + row(bk.extra.length ? 'İşlemler' : 'Hizmet', `${bkLabel()} · ${bkDur()} dk · ${bkPrice()}`, 'svc') +
     row('Berber', stName(), 'st') + row('Gün', fmtD(bk.date), 'day') + row('Saat', bk.time, 'time') +
     (done ? '<button type="button" class="btn bk-go" data-new>Yeni randevu talebi</button>'
       : `<button type="button" class="btn bk-go" data-send>Onayla ve talebi gönder</button><p class="note" id="rMsg" style="margin:8px 0 0">Talebiniz salon onayladıktan sonra kesinleşir.</p><button type="button" class="bk-back" data-fix="back">← Geri dön</button>`);
@@ -184,7 +195,7 @@ $('bRev').addEventListener('click', async e => {
     return hideReview({ name: 'bName', phone: 'bPhone', st: 'stSt', day: 'stDay', time: 'stTime', back: null }[k]);
   }
   if (e.target.closest('[data-new]')) {
-    bk.time = null; $('bName').value = ''; $('bPhone').value = ''; $('bOk').checked = false; hideReview('stSvc');
+    bk.time = null; bk.extra = []; $('bName').value = ''; $('bPhone').value = ''; $('bOk').checked = false; hideReview('stSvc');
     try { await loadBusy(); } catch { /* yoksay */ } renderBook(); return;
   }
   if (!e.target.closest('[data-send]') || sending) return;
@@ -192,7 +203,7 @@ $('bRev').addEventListener('click', async e => {
   sending = true; b.disabled = true; rm.textContent = 'Gönderiliyor…';
   const { error } = await sb.rpc('request_appointment', {
     p_name: $('bName').value.trim(), p_phone: $('bPhone').value.trim(), p_service: bk.svc, p_staff: bk.staff === 'any' ? null : bk.staff,
-    p_day: bk.date, p_at: bk.time, p_consent: $('bOk').checked,
+    p_day: bk.date, p_at: bk.time, p_consent: $('bOk').checked, ...(bk.extra.length ? { p_extra: bk.extra } : {}),
   });
   sending = false; b.disabled = false;
   if (error) {
