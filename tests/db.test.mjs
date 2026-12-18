@@ -665,6 +665,38 @@ console.log('\nÇoklu işlem');
   ok((await db.query(`select count(*)::int c from ticket_items where ticket_id=$1`, [tk1])).rows[0].c === 1, 'Tek işlem eski çağrıyla kapanır');
 }
 
+// ---------- Borç defteri düzeltme ----------
+console.log('\nBorç düzeltme');
+{
+  const items = JSON.stringify([{ service_id: svc }]);
+  const price = (await db.query(`select price from services where id=$1`, [svc])).rows[0].price;
+  const today = (await db.query(`select salon_today()::text d`)).rows[0].d;
+  const t1 = (await as('authenticated', MERT, `select open_ticket('Düzelt Borç','0532 123 45 67',false,$1) id`, [items])).rows[0].id;
+  await as('authenticated', ADMIN, `select close_ticket($1,'Borç','[]')`, [t1]);
+  const it = (await db.query(`select id from ticket_items where ticket_id=$1`, [t1])).rows[0].id;
+  const D0 = (await as('authenticated', ADMIN, `select debt_detail('5321234567') r`)).rows[0].r;
+  ok(D0.tickets.length === 1 && D0.tickets[0].ticket_items.length === 1 && D0.payments.length === 0, 'Borç detayı adisyonları ve tahsilatları getirir');
+  ok(!!(await fails_('authenticated', MERT, `select debt_detail('5321234567')`)), 'Personel borç detayını göremez');
+  await as('authenticated', ADMIN, `select pay_debt('5321234567', 300, 'Nakit')`);
+  ok(!!(await fails_('authenticated', ADMIN, `select edit_ticket($1,'Borç',null,$2)`, [t1, JSON.stringify([{ id: it, price: 200 }])])), 'Borç tahsil edilenin altına düşürülemez');
+  ok(!!(await fails_('authenticated', ADMIN, `select delete_ticket($1)`, [t1])), 'Tahsilatı olan borç adisyonu silinemez');
+  await as('authenticated', ADMIN, `select edit_ticket($1,'Borç',null,$2)`, [t1, JSON.stringify([{ id: it, price: 500 }])]);
+  ok((await as('authenticated', ADMIN, `select debt from debt_list() where key='5321234567'`)).rows[0].debt === 200, 'Borç tutarı düzeltilir (500 − 300 tahsilat = 200)');
+  // Gün kapalıyken borçta kalan düzeltme serbest, ödeme şekli değişimi değil
+  await db.query(`insert into day_closings(day, totals) values ($1, '{}') on conflict do nothing`, [today]);
+  await as('authenticated', ADMIN, `select edit_ticket($1,'Borç',null,$2)`, [t1, JSON.stringify([{ id: it, price: 600 }])]);
+  ok((await as('authenticated', ADMIN, `select debt from debt_list() where key='5321234567'`)).rows[0].debt === 300, 'Kapalı günde borç tutarı düzeltilir');
+  ok(!!(await fails_('authenticated', ADMIN, `select edit_ticket($1,'Nakit',null,'[]')`, [t1])), 'Kapalı günde borç nakde çevrilemez');
+  const pid = (await db.query(`select id from debt_payments where key='5321234567'`)).rows[0].id;
+  ok(!!(await fails_('authenticated', ADMIN, `select undo_debt_payment($1)`, [pid])), 'Kapalı günün tahsilatı geri alınamaz');
+  await db.query(`delete from day_closings where day=$1`, [today]);
+  ok(!!(await fails_('authenticated', MERT, `select undo_debt_payment($1)`, [pid])), 'Personel tahsilat geri alamaz');
+  await as('authenticated', ADMIN, `select undo_debt_payment($1)`, [pid]);
+  ok((await as('authenticated', ADMIN, `select debt from debt_list() where key='5321234567'`)).rows[0].debt === 600, 'Tahsilat geri alınınca borç geri gelir');
+  await as('authenticated', ADMIN, `select delete_ticket($1)`, [t1]);
+  ok((await as('authenticated', ADMIN, `select count(*)::int c from debt_list() where key='5321234567'`)).rows[0].c === 0, 'Yanlış borç adisyonu silinir');
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

@@ -154,3 +154,8 @@ table.stc{font-size:15px}
 /* Randevuda ek işlemler */
 .exrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
 .exadd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
+/* Borç defteri düzeltme */
+.dfx{flex-basis:100%;background:var(--bg,#f5f3ef);border-radius:12px;padding:10px 12px;margin-top:4px}
+.dfr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.dfr:first-of-type{border-top:0}
+.dbt .dpay{flex-wrap:wrap}

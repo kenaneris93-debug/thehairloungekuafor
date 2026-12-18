@@ -2360,3 +2360,92 @@ begin
   return new_id;
 end $$;
 grant execute on function public.request_appointment(text, text, uuid, uuid, date, time, boolean, uuid[]) to anon, authenticated;
+
+-- ============================================================
+-- BORÇ DEFTERİ DÜZELTME
+-- Borçta kalan adisyon (Borç → Borç) kapatılmış günde de düzeltilir/silinir: o günün cirosunu ve kasasını değiştirmez.
+-- Ödeme şekli değişirse (Borç → Nakit vb.) gün kapalıysa önce gün açılır.
+-- Koruma: müşterinin toplam borcu, ondan tahsil edilenin altına düşemez (önce tahsilat geri alınır).
+-- ============================================================
+create or replace function private.debt_guard(p_key text) returns void
+language plpgsql stable security definer set search_path = public as $$
+declare given int; paid int;
+begin
+  if p_key is null then return; end if;
+  select coalesce(sum(i.price), 0)::int into given from tickets t join ticket_items i on i.ticket_id = t.id
+    where t.status = 'closed' and t.pay = 'Borç' and phone_key(t.phone) = p_key;
+  select coalesce(sum(amount), 0)::int into paid from debt_payments where key = p_key;
+  if paid > given then
+    raise exception 'Bu müşteriden % tahsil edilmiş; borç bunun altına düşemez. Önce Borç defterinden fazla tahsilatı geri alın.', paid;
+  end if;
+end $$;
+
+create or replace function public.edit_ticket(p_id uuid, p_pay text, p_staff uuid, p_prices jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare t tickets; x jsonb;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  select * into t from tickets where id = p_id for update;
+  if not found or t.status <> 'closed' then raise exception 'Kapalı adisyon bulunamadı'; end if;
+  if not (t.pay = 'Borç' and p_pay = 'Borç') and day_closed((t.closed_at at time zone 'Europe/Istanbul')::date) then
+    raise exception 'Bu adisyonun günü kapatıldı; ödeme şeklini değiştirmek için önce o günü yeniden açın'; end if;
+  if p_pay not in ('Kart','Nakit','Havale','Borç') then raise exception 'Ödeme şekli geçersiz'; end if;
+  if p_staff is not null and not exists (select 1 from staff where id = p_staff) then raise exception 'Berber bulunamadı'; end if;
+  for x in select * from jsonb_array_elements(coalesce(p_prices, '[]'::jsonb)) loop
+    if (x->>'price') is null or (x->>'price')::int < 0 then raise exception 'Fiyat geçersiz'; end if;
+    update ticket_items set price = (x->>'price')::int where id = (x->>'id')::uuid and ticket_id = p_id;
+  end loop;
+  update tickets set pay = p_pay, staff_id = coalesce(p_staff, staff_id), edited_at = now(), edited_by = auth.uid() where id = p_id;
+  if t.pay = 'Borç' then perform private.debt_guard(phone_key(t.phone)); end if;
+end $$;
+
+create or replace function public.delete_ticket(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare t tickets;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  select * into t from tickets where id = p_id for update;
+  if not found then raise exception 'Adisyon bulunamadı'; end if;
+  if t.status = 'closed' and t.pay is distinct from 'Borç' and day_closed((t.closed_at at time zone 'Europe/Istanbul')::date) then
+    raise exception 'Bu adisyonun günü kapatıldı; silmek için önce o günü yeniden açın'; end if;
+  if t.status = 'closed' then
+    update products p set stock = p.stock + c.n
+      from (select product_id, count(*)::int n from ticket_items where ticket_id = p_id and product_id is not null group by 1) c
+     where p.id = c.product_id;
+  end if;
+  delete from ticket_items where ticket_id = p_id;
+  delete from tickets where id = p_id;
+  if t.pay = 'Borç' then perform private.debt_guard(phone_key(t.phone)); end if;
+end $$;
+
+-- Borç defteri: bir müşterinin borç adisyonları (kalemleriyle) ve tahsilatları
+create or replace function public.debt_detail(p_key text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return jsonb_build_object(
+    'tickets', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'customer_name', t.customer_name, 'phone', t.phone, 'consent', t.consent,
+        'staff_id', t.staff_id, 'pay', t.pay, 'closed_at', t.closed_at, 'edited_at', t.edited_at,
+        'ticket_items', (select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'service_name', i.service_name, 'list_price', i.list_price, 'price', i.price, 'product_id', i.product_id)), '[]') from ticket_items i where i.ticket_id = t.id))
+        order by t.closed_at)
+      from tickets t where t.status = 'closed' and t.pay = 'Borç' and phone_key(t.phone) = p_key), '[]'),
+    'payments', coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'paid_at', d.paid_at, 'amount', d.amount, 'pay', d.pay) order by d.paid_at)
+      from debt_payments d where d.key = p_key), '[]'));
+end $$;
+revoke execute on function public.debt_detail(text) from public, anon;
+grant execute on function public.debt_detail(text) to authenticated;
+
+-- Yanlış girilen tahsilatı geri al (tahsilat günü kapatılmışsa önce gün açılır)
+create or replace function public.undo_debt_payment(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare d debt_payments;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  select * into d from debt_payments where id = p_id for update;
+  if not found then raise exception 'Tahsilat bulunamadı'; end if;
+  if day_closed((d.paid_at at time zone 'Europe/Istanbul')::date) then
+    raise exception 'Bu tahsilatın günü kapatıldı; geri almak için önce o günü yeniden açın'; end if;
+  delete from debt_payments where id = p_id;
+end $$;
+revoke execute on function public.undo_debt_payment(uuid) from public, anon;
+grant execute on function public.undo_debt_payment(uuid) to authenticated;
