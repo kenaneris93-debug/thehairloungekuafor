@@ -113,7 +113,7 @@ function renderDebts() {
   const tot = debts.reduce((a, d) => a + d.debt, 0);
   $('debtSum').innerHTML = `${debts.length} müşteri · toplam <b>${tl(tot)}</b>. Ödeme alınca tutarı girip Nakit, Kart veya Havale'ye basın (kısmi ödeme olur).`;
   $('debtList').innerHTML = debts.map(d => `<div class="dbt"><div><b>${esc(d.name)}</b><span class="debt">${tl(d.debt)}</span><br><span class="note">${esc(d.phone)} · ${d.tickets} adisyon · ${esc(fmtT(d.since).replace(/ \d+:\d+$/, ''))} tarihinden beri</span></div>
-    <div class="dpay"><input type="text" inputmode="numeric" value="${d.debt}" data-damt="${esc(d.key)}" aria-label="${esc(d.name)} tahsil edilen tutar"><button class="btn sm" data-dpay="${esc(d.key)}" data-pay="Nakit">Nakit</button><button class="btn sm" data-dpay="${esc(d.key)}" data-pay="Kart">Kart</button><button class="btn sm" data-dpay="${esc(d.key)}" data-pay="Havale">Havale</button><button class="btn ghost sm" style="color:var(--ink)" data-dfix="${esc(d.key)}" aria-expanded="${dfxKey === d.key}">Düzelt</button></div>${dfxKey === d.key ? `<div class="dfx">${dfxHtml(d)}</div>` : ''}</div>`).join('');
+    <div class="dpay"><span class="note">Ödeme al:</span><input type="text" inputmode="numeric" value="${d.debt}" data-damt="${esc(d.key)}" aria-label="${esc(d.name)} tahsil edilen tutar"><button class="btn sm" data-dpay="${esc(d.key)}" data-pay="Nakit">Nakit</button><button class="btn sm" data-dpay="${esc(d.key)}" data-pay="Kart">Kart</button><button class="btn sm" data-dpay="${esc(d.key)}" data-pay="Havale">Havale</button><button class="btn ghost sm" style="color:var(--ink)" data-dfix="${esc(d.key)}" aria-expanded="${dfxKey === d.key}">Düzelt</button></div>${dfxKey === d.key ? `<div class="dfx">${dfxHtml(d)}</div>` : ''}</div>`).join('');
 }
 // Borç defteri düzeltme: borç adisyonları (Düzelt / sil) ve tahsilatlar (geri al)
 function dfxHtml(d) {
@@ -755,7 +755,7 @@ function bind() {
       if (dfxKey === dfb.dataset.dfix) { dfxKey = null; dfx = null; renderDebts(); return; }
       dfxKey = dfb.dataset.dfix; dfx = null; renderDebts();
       try { dfx = await must(sb.rpc('debt_detail', { p_key: dfxKey })); } catch (err) { $('debtMsg').textContent = errText(err); dfx = { tickets: [], payments: [] }; }
-      renderDebts(); return;
+      renderDebts(); if (dfx.tickets.length === 1) openEdit(dfx.tickets[0], 'dfxEd'); return;
     }
     const dtkB = e.target.closest('[data-dtk]');
     if (dtkB && dfx) { const t = dfx.tickets.find(x => x.id === dtkB.dataset.dtk); if (t) openEdit(t, 'dfxEd'); return; }
