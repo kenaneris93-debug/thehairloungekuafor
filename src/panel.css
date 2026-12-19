@@ -164,3 +164,6 @@ table.stc.pyt td:first-child,table.stc.pyt th:first-child{padding-left:0}
 .kpi .pyl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:6px 0 4px;padding-top:6px;border-top:1px solid rgba(0,0,0,.08)}
 .kpi .pyl i{font-style:normal}
 .kpi .pyl b{font-size:inherit;font-weight:600;color:var(--ink);text-align:right}
+table.exs tr.exi td{padding-top:4px;padding-bottom:4px;font-size:14px;color:#555;border-top:0}
+table.exs tr.exi td:first-child{padding-left:14px}
+table.exs tr.exc td{padding-top:12px}
