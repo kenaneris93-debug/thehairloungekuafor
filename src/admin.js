@@ -532,7 +532,7 @@ function renderSettings() {
     ${inp('ig', 'Instagram kullanıcı adı (boşsa sitede görünmez)')}
     ${inp('map_url', 'Google Haritalar linki')}
     ${inp('review_link', 'Google yorum linki')}
-    ${inp('msg_tpl', 'Memnuniyet mesajı ({ad} ve {link} otomatik dolar)')}
+    <label for="s-msg_tpl">Memnuniyet mesajı ({ad} ve {link} otomatik dolar)</label><textarea id="s-msg_tpl" data-k="msg_tpl" rows="5">${esc(sl.msg_tpl || '')}</textarea>
     ${inp('ga_id', 'Google Analytics ölçüm kimliği (G-XXXXXXX; boşsa ölçüm kapalı)', 'autocapitalize="characters" placeholder="G-…"')}
     <h3 style="margin-top:22px">Salon çalışma saatleri</h3>
     ${(sl.hours || []).map((h, i) => `<div class="set h"><span>${DAYS[i]}</span><label class="chk" style="margin:0"><input type="checkbox" data-h="${i}:open" ${h.open ? 'checked' : ''} aria-label="${DAYS[i]} açık">Açık</label><input type="time" data-h="${i}:s" value="${esc(h.s)}" aria-label="${DAYS[i]} açılış"><input type="time" data-h="${i}:e" value="${esc(h.e)}" aria-label="${DAYS[i]} kapanış"></div>`).join('')}

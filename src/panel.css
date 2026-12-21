@@ -174,3 +174,5 @@ label.loy input{width:auto;margin:0}
 .loy small{color:#8a7a55}
 .loy .btn{margin-left:auto}
 .chk.lyv{display:inline-flex;margin:0 10px 6px 0;font-size:14px}
+textarea{width:100%;font:16px/1.4 Jost,sans-serif;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical}
+textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
