@@ -293,9 +293,10 @@ export function calendar(host, opt) {
       const price = multi ? prices.reduce((a, v) => a + num(v), 0) : num($('coP').value), urun = num($('coU').value);
       host.querySelectorAll('[data-co]').forEach(b => { b.disabled = true; });
       try {
-        await must(sb.rpc('checkout_appointment', { p_id: x.id, p_pay: co.dataset.co, p_price: price, p_urun: urun, ...(multi ? { p_prices: prices.map(num) } : {}), ...(st.coLoy?.gift() ? { p_gift: true } : {}) }));
+        const gf = !!st.coLoy?.gift();
+        await must(sb.rpc('checkout_appointment', { p_id: x.id, p_pay: co.dataset.co, p_price: price, p_urun: urun, ...(multi ? { p_prices: prices.map(num) } : {}), ...(gf ? { p_gift: true } : {}) }));
         $('cForm').innerHTML = ''; st.edit = null;
-        opt.closed?.({ customer_name: x.customer_name, phone: x.phone, consent: x.consent, ticket_items: [{ price }, ...(urun ? [{ price: urun }] : [])] }, co.dataset.co);
+        opt.closed?.({ customer_name: x.customer_name, phone: x.phone, consent: x.consent, gift: gf, ticket_items: [{ price }, ...(urun ? [{ price: urun }] : [])] }, co.dataset.co);
         await opt.changed();
       } catch (err) { $('aErr').textContent = errText(err); host.querySelectorAll('[data-co]').forEach(b => { b.disabled = false; }); return; }
       return reload();

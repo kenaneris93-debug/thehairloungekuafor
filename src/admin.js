@@ -35,7 +35,7 @@ const closedFlash = (t, pay) => {
   return t.consent && t.phone ? { title, text: msgFor(t), phone: t.phone } : { title, note: t.phone ? 'Müşterinin mesaj izni yok; memnuniyet mesajı gönderilmeyecek.' : 'Telefon girilmedi; memnuniyet mesajı gönderilemez.' };
 };
 // Kapanış bildirimi + memnuniyet mesajına sadakat satırı (adisyon kapandıktan sonraki duruma göre)
-const closedFlashL = async (t, pay) => { const f = closedFlash(t, pay); if (f.text) f.text += await loyLine(f.phone); return f; };
+const closedFlashL = async (t, pay) => { const f = closedFlash(t, pay); if (f.text) f.text += await loyLine(f.phone, !!(t.gift || t.ticket_items?.some(i => i.gift))); return f; };
 const bt = ph => { const k = phoneKey(ph); return k && D.debt?.has(k) ? debtTag(D.debt.get(k), tl) : ''; };
 let clDay = null, edTk = null, edHost = 'tkEd';
 // Borç defteri: açık düzeltme paneli (müşteri anahtarı) ve detayı
@@ -918,7 +918,7 @@ function bind() {
       const id = await must(sb.rpc('open_ticket', { p_name: n, p_phone: p, p_consent: $('tC').checked, p_items: [...picked.flatMap(x => x.pid ? Array.from({ length: x.q || 1 }, () => ({ product_id: x.pid, price: x.p })) : Array.from({ length: x.q || 1 }, () => ({ service_id: x.id, price: x.p }))), ...(ur ? [{ urun: ur }] : [])], p_appointment: null, p_staff: $('tB').value }));
       const t = { customer_name: n || 'Ürün satışı', phone: p, consent: $('tC').checked, ticket_items: [...picked.flatMap(x => Array.from({ length: x.q || 1 }, () => ({ price: x.p }))), ...(ur ? [{ price: ur }] : [])] };
       let gErr = '';
-      if (tLoy.gift()) { try { await must(sb.rpc('add_gift', { p_ticket: id })); } catch (err) { gErr = 'Hediye eklenemedi: ' + errText(err); } }
+      if (tLoy.gift()) { try { await must(sb.rpc('add_gift', { p_ticket: id })); t.gift = true; } catch (err) { gErr = 'Hediye eklenemedi: ' + errText(err); } }
       if (pay) {
         const items = await must(sb.from('ticket_items').select('id,price').eq('ticket_id', id));
         await must(sb.rpc('close_ticket', { p_id: id, p_pay: pay, p_prices: items.map(i => ({ id: i.id, price: i.price })) }));

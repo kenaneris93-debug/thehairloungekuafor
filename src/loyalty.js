@@ -31,10 +31,11 @@ export function loyWatch(phoneEl, host, hasHair) {
   };
 }
 
-// Memnuniyet mesajına eklenen satır (adisyon kapandıktan sonraki duruma göre)
-export async function loyLine(phone) {
+// Memnuniyet mesajına eklenen satır (adisyon kapandıktan sonraki duruma göre). gifted: bu adisyonda hediye verildi
+export async function loyLine(phone, gifted = false) {
   const st = await status(phone);
   if (!st || !st.active) return '';
+  if (gifted && st.avail < 1) return '\n\n🎁 Hediyenizi aldınız, yeni kartınız başladı!';
   if (st.avail > 0) return `\n\n🎁 Bir sonraki gelişinizde ${st.gift} bizden hediye!`;
   const n = st.visits % st.every;
   return n ? `\n\n🎁 Sadakat kartınız: ${n}/${st.every}. ${st.every}. gelişinizde ${st.gift} bizden hediye.` : '';
