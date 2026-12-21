@@ -697,6 +697,59 @@ console.log('\nBorç düzeltme');
   ok((await as('authenticated', ADMIN, `select count(*)::int c from debt_list() where key='5321234567'`)).rows[0].c === 0, 'Yanlış borç adisyonu silinir');
 }
 
+console.log('\nSadakat (5. gelişte hediye)');
+{
+  const P = '0532 999 88 77';
+  const gift = (await db.query(`insert into services(name, price, duration, sort) values ('Saç bakımı', 1000, 30, 99) returning id`)).rows[0].id;
+  await db.query(`update services set loyalty = (name = 'Saç kesimi')`);
+  await db.query(`update settings set loyalty = jsonb_build_object('on', true, 'from', (salon_today() - 30)::text, 'to', (salon_today() + 30)::text, 'every', 5, 'gift', $1::text) where id = 1`, [gift]);
+  const visit = async (sv, phone = P) => {
+    const t = (await as('authenticated', MERT, `select open_ticket('Sadık Müşteri',$2,true,$1) id`, [JSON.stringify([{ service_id: sv }]), phone])).rows[0].id;
+    await as('authenticated', ADMIN, `select close_ticket($1,'Nakit','[]')`, [t]);
+    return t;
+  };
+  const st = async (phone = P) => (await as('authenticated', MERT, `select loyalty_status($1) r`, [phone])).rows[0].r;
+  for (let i = 0; i < 4; i++) await visit(svc);
+  await visit(sakal);
+  let s0 = await st();
+  ok(s0.visits === 4 && s0.avail === 1 && s0.every === 5 && s0.gift === 'Saç bakımı', 'Sadece saç kesimli gelişler sayılır (4 geliş, 5.de hediye hakkı)');
+  ok(!!(await fails_('anon', null, `select loyalty_status($1)`, [P])), 'Ziyaretçi sadakat durumunu göremez');
+  const ts = (await as('authenticated', MERT, `select open_ticket('Sadık Müşteri',$2,true,$1) id`, [JSON.stringify([{ service_id: sakal }]), P])).rows[0].id;
+  ok(!!(await fails_('authenticated', MERT, `select add_gift($1)`, [ts])), 'Sadece sakal gelişinde hediye verilmez');
+  await as('authenticated', ADMIN, `select delete_ticket($1)`, [ts]);
+  const t5 = (await as('authenticated', MERT, `select open_ticket('Sadık Müşteri',$2,true,$1) id`, [JSON.stringify([{ service_id: svc }]), P])).rows[0].id;
+  ok(!!(await fails_('authenticated', EMRE, `select add_gift($1)`, [t5])), 'Başka berber bu adisyona hediye ekleyemez');
+  const lo = (await as('authenticated', MERT, `select * from loyalty_open() where ticket_id=$1`, [t5])).rows[0];
+  ok(lo && lo.avail === 1 && lo.eligible && !lo.has_gift, 'Açık adisyonda hediye hakkı görünür');
+  await as('authenticated', MERT, `select add_gift($1)`, [t5]);
+  ok(!!(await fails_('authenticated', MERT, `select add_gift($1)`, [t5])), 'Aynı adisyona ikinci hediye eklenmez');
+  await as('authenticated', MERT, `select remove_gift($1)`, [t5]);
+  await as('authenticated', MERT, `select add_gift($1)`, [t5]);
+  const gi = (await db.query(`select service_name, price, list_price, gift from ticket_items where ticket_id=$1 and gift`, [t5])).rows;
+  ok(gi.length === 1 && gi[0].price === 0 && gi[0].list_price === 0 && gi[0].service_name === 'Saç bakımı', 'Hediye 0 ₺ kalem olarak eklenir');
+  await as('authenticated', ADMIN, `select close_ticket($1,'Kart','[]')`, [t5]);
+  s0 = await st();
+  ok(s0.visits === 5 && s0.used === 1 && s0.avail === 0, 'Hediye kullanılınca hak sıfırlanır, 5. geliş de sayılır');
+  for (let i = 0; i < 4; i++) await visit(svc);
+  ok((await st()).avail === 1, 'Döngü devam eder (10. gelişte yeni hediye)');
+  // Randevudan kapatma: 4. gelişte hediye verilmez, 5.de verilir
+  const P2 = '0532 999 88 66';
+  for (let i = 0; i < 3; i++) await visit(svc, P2);
+  const mkAp = async () => (await db.query(`insert into appointments(customer_name, phone, service_id, service_name, staff_id, day, at, duration, status)
+    values ('Randevulu Sadık', $1, $2, 'Saç kesimi', $3, salon_today(), '11:00', 30, 'approved') returning id`, [P2, svc, mert])).rows[0].id;
+  const ap4 = await mkAp();
+  ok(!!(await fails_('authenticated', ADMIN, `select checkout_appointment($1,'Nakit',1000,0,null,true)`, [ap4])), 'Randevudan kapatmada 4. gelişte hediye verilmez');
+  await as('authenticated', ADMIN, `select checkout_appointment($1,'Nakit',1000,0,null,false)`, [ap4]);
+  const ap5 = await mkAp();
+  const ct = (await as('authenticated', ADMIN, `select checkout_appointment($1,'Nakit',1000,0,null,true) id`, [ap5])).rows[0].id;
+  ok((await db.query(`select count(*)::int c from ticket_items where ticket_id=$1 and gift`, [ct])).rows[0].c === 1, 'Randevudan kapatmada 5. gelişte hediye eklenir');
+  // Kampanya dönemi dışında hediye yok
+  await db.query(`update settings set loyalty = jsonb_set(jsonb_set(loyalty, '{from}', to_jsonb((salon_today() + 10)::text)), '{to}', to_jsonb((salon_today() + 40)::text)) where id = 1`);
+  const s1 = await st();
+  ok(s1.active === false && s1.avail === 0 && s1.visits === 0, 'Kampanya başlamadan önceki gelişler sayılmaz');
+  await db.query(`update settings set loyalty = jsonb_set(loyalty, '{on}', 'false') where id = 1`);
+}
+
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

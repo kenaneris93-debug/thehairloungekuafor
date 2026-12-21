@@ -167,3 +167,10 @@ table.stc.pyt td:first-child,table.stc.pyt th:first-child{padding-left:0}
 table.exs tr.exi td{padding-top:4px;padding-bottom:4px;font-size:14px;color:#555;border-top:0}
 table.exs tr.exi td:first-child{padding-left:14px}
 table.exs tr.exc td{padding-top:12px}
+.loy{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;padding:8px 10px;border-radius:10px;background:#f4efe6;font-size:14px;color:#5b4a2a}
+.loy.on{background:#fff4d6;border:1px solid #e8c35a;color:#4a3a10}
+label.loy{cursor:pointer}
+label.loy input{width:auto;margin:0}
+.loy small{color:#8a7a55}
+.loy .btn{margin-left:auto}
+.chk.lyv{display:inline-flex;margin:0 10px 6px 0;font-size:14px}

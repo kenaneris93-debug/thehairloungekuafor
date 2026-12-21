@@ -1,5 +1,6 @@
 import { sb, configured, $, tl, num, esc, hm, fmtD, fmtT, pr, ds, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar, phoneKey, debtTag } from './lib.js';
 import { calendar } from './calendar.js';
+import { loyWatch, loyOpen, loyTag, loyClick } from './loyalty.js';
 import './panel.css';
 
 const root = $('root');
@@ -7,14 +8,15 @@ let debtSet = new Set(), cp = 'gun';
 const bt = ph => debtSet.has(phoneKey(ph)) ? debtTag(null, tl) : '';
 let advs = [], cols = [], pays = [];
 let products = [];
+let lo = new Map(), cLoy = null;
 let me = null, services = [], tickets = [], appts = [], picked = [], fromAppt = null, settings = null, staffAll = [], cal = null;
 
 async function load(sh = {}) {
   const monthStart = since('ay').toISOString();
   const n = new Date(), pm = ds(new Date(n.getFullYear(), n.getMonth() - 1, 1));
-  const [sv, tk, ap, se, sa, av, dk, co, sp, pd] = await Promise.all([
-    must(sb.from('services').select('id,name,price,price_max,duration').eq('active', true).order('sort')),
-    must(sb.from('tickets').select('id,appointment_id,customer_name,status,pay,opened_at,closed_at,phone,ticket_items(id,service_name,price,product_id)')
+  const [sv, tk, ap, se, sa, av, dk, co, sp, pd, lm] = await Promise.all([
+    must(sb.from('services').select('id,name,price,price_max,duration,loyalty').eq('active', true).order('sort')),
+    must(sb.from('tickets').select('id,appointment_id,customer_name,status,pay,opened_at,closed_at,phone,ticket_items(id,service_name,price,product_id,gift)')
       .eq('staff_id', me.id).or(`status.eq.open,closed_at.gte."${monthStart}"`).order('opened_at', { ascending: false })),
     must(sb.from('appointments').select('id,customer_name,phone,service_id,extra_services,service_name,day,at,duration,consent')
       .eq('staff_id', me.id).eq('status', 'approved').gte('day', ds(new Date())).order('day').order('at').limit(20)),
@@ -29,8 +31,9 @@ async function load(sh = {}) {
     must(sb.from('staff_payments').select('id,week,amount,pay,note,created_at').eq('staff_id', me.id).order('week', { ascending: false }).limit(12)).catch(() => []),
     // Satılan ürünler (alış fiyatı personele kapalı; yalnızca bu sütunlar)
     must(sb.from('products').select('id,name,price,stock').eq('active', true).order('sort').order('name')).catch(() => []),
+    loyOpen(),
   ]);
-  products = pd;
+  products = pd; lo = lm;
   pays = sp; advs = av; cols = co; debtSet = new Set(dk.map(r => r.key));
   const used = new Set(tk.map(t => t.appointment_id).filter(Boolean));
   services = sv; tickets = tk; appts = ap.filter(a => !used.has(a.id)); settings = se; staffAll = sa;
@@ -48,6 +51,7 @@ function renderPicked() {
     }).join('');
   }
   $('pickTot').textContent = tl(picked.reduce((a, x) => a + x.p * (x.q || 1), 0) + num($('cUr').value));
+  cLoy?.redraw();
 }
 
 function render() {
@@ -85,7 +89,7 @@ function render() {
   $('myPay').innerHTML = pays.length ? '<div class="scroll"><table><tr><th>Hafta</th><th>Ödenme</th><th class="n">Tutar</th></tr>' + pays.map(p => `<tr><td style="white-space:nowrap">${esc(wkL(p.week))}${p.note ? `<br><span class="note">${esc(p.note)}</span>` : ''}</td><td style="white-space:nowrap">${esc(fmtT(p.created_at))}</td><td class="n"><b>${tl(p.amount)}</b><br><span class="note">${esc(p.pay)}</span></td></tr>`).join('') + '</table></div>'
     : '<p class="empty">Henüz yönetim tarafından kaydedilmiş haftalık ödeme yok.</p>';
   const op = tickets.filter(t => t.status === 'open');
-  $('myOpen').innerHTML = op.length ? op.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">Açık · ${fmtT(t.opened_at)}</span></header><ul>${t.ticket_items.map(i => `<li>${i.product_id ? '🛍 ' : ''}${esc(i.service_name)} – ${tl(i.price)}${i.product_id && t.ticket_items.length > 1 ? ` <button class="x" type="button" data-rmpr="${i.id}" aria-label="${esc(i.service_name)} ürününü çıkar" style="min-height:28px;min-width:28px">✕</button>` : ''}</li>`).join('')}</ul>${products.length ? `<select class="addpr" data-addpr="${t.id}" aria-label="Adisyona ürün ekle"><option value="">🛍 + Ürün ekle…</option>${products.map(v => `<option value="${v.id}">${esc(v.name)} · ${tl(v.price)}</option>`).join('')}</select>` : ''}<div class="addur"><input inputmode="numeric" data-urin="${t.id}" placeholder="🛍 Ürün tutarı ₺" aria-label="Adisyona ürün tutarı ekle"><button class="btn sm" type="button" data-addur="${t.id}">Ürün ekle</button></div><div class="tot" style="margin:0"><span>Toplam</span><span class="price">${tl(sum(t))}</span></div><p class="note" style="margin:6px 0 0">Kapatılması için yönetimde bekliyor.</p></div>`).join('') : '<p class="empty">Açık adisyonun yok.</p>';
+  $('myOpen').innerHTML = op.length ? op.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">Açık · ${fmtT(t.opened_at)}</span></header>${loyTag(lo, t.id)}<ul>${t.ticket_items.map(i => `<li>${i.gift ? '🎁 ' : i.product_id ? '🛍 ' : ''}${esc(i.service_name)} – ${tl(i.price)}${i.product_id && t.ticket_items.length > 1 ? ` <button class="x" type="button" data-rmpr="${i.id}" aria-label="${esc(i.service_name)} ürününü çıkar" style="min-height:28px;min-width:28px">✕</button>` : ''}</li>`).join('')}</ul>${products.length ? `<select class="addpr" data-addpr="${t.id}" aria-label="Adisyona ürün ekle"><option value="">🛍 + Ürün ekle…</option>${products.map(v => `<option value="${v.id}">${esc(v.name)} · ${tl(v.price)}</option>`).join('')}</select>` : ''}<div class="addur"><input inputmode="numeric" data-urin="${t.id}" placeholder="🛍 Ürün tutarı ₺" aria-label="Adisyona ürün tutarı ekle"><button class="btn sm" type="button" data-addur="${t.id}">Ürün ekle</button></div><div class="tot" style="margin:0"><span>Toplam</span><span class="price">${tl(sum(t))}</span></div><p class="note" style="margin:6px 0 0">Kapatılması için yönetimde bekliyor.</p></div>`).join('') : '<p class="empty">Açık adisyonun yok.</p>';
 }
 
 function bind() {
@@ -130,6 +134,8 @@ function bind() {
   });
   $('cUr').addEventListener('input', renderPicked);
   $('myOpen').addEventListener('click', async e => {
+    const lc = await loyClick(e, err => window.alert('Hediye işlenemedi: ' + errText(err)));
+    if (lc) { document.activeElement?.blur?.(); await refresh(); return; }
     const au = e.target.closest('[data-addur]');
     if (au) {
       const inp = document.querySelector(`[data-urin="${au.dataset.addur}"]`), v = num(inp.value);
@@ -146,7 +152,7 @@ function bind() {
     const b = e.target.closest('[data-fill]'); if (!b) return;
     const a = appts.find(x => x.id === b.dataset.fill);
     fromAppt = a.id;
-    $('cName').value = a.customer_name; $('cPhone').value = a.phone; $('cMk').checked = !!a.consent;
+    $('cName').value = a.customer_name; $('cPhone').value = a.phone; $('cMk').checked = !!a.consent; cLoy.load();
     for (const id of [a.service_id, ...(a.extra_services || [])]) {
       const s = services.find(x => x.id === id); if (!s) continue;
       const y = picked.find(x => !x.pid && x.id === s.id);
@@ -154,7 +160,8 @@ function bind() {
     }
     render(); $('tkBox').hidden = false; $('tkBox').scrollIntoView({ behavior: 'smooth' });
   });
-  suggest({ name: $('cName'), phone: $('cPhone'), consent: $('cMk') });
+  cLoy = loyWatch($('cPhone'), $('cLoy'), () => picked.some(x => !x.pid && services.find(s => s.id === x.id)?.loyalty));
+  suggest({ name: $('cName'), phone: $('cPhone'), consent: $('cMk'), onPick: () => cLoy.load() });
   let busy = false;
   $('newTk').addEventListener('submit', async e => {
     e.preventDefault();
@@ -170,14 +177,16 @@ function bind() {
       if (s.price_max && (x.p < s.price || x.p > s.price_max)) { $('formMsg').textContent = `${s.name} fiyatı ${pr(s)} aralığında olmalı.`; return; }
     }
     busy = true; $('formMsg').textContent = 'Kaydediliyor…';
-    const { error } = await sb.rpc('open_ticket', {
+    const { data: newId, error } = await sb.rpc('open_ticket', {
       p_name: n, p_phone: p, p_consent: $('cMk').checked,
       p_items: [...picked.flatMap(x => x.pid ? Array.from({ length: x.q || 1 }, () => ({ product_id: x.pid })) : Array.from({ length: x.q || 1 }, () => ({ service_id: x.id, price: x.p }))), ...(ur ? [{ urun: ur }] : [])], p_appointment: fromAppt,
     });
+    if (error) { busy = false; $('formMsg').textContent = errText(error); return; }
+    let gErr = '';
+    if (cLoy.gift()) { const r = await sb.rpc('add_gift', { p_ticket: newId }); if (r.error) gErr = ' Hediye eklenemedi: ' + errText(r.error); }
     busy = false;
-    if (error) { $('formMsg').textContent = errText(error); return; }
-    picked = []; fromAppt = null; $('cUr').value = ''; $('cName').value = ''; $('cPhone').value = ''; $('cMk').checked = false;
-    $('formMsg').textContent = 'Adisyon açıldı. Kapatma yönetimde.';
+    picked = []; fromAppt = null; $('cUr').value = ''; $('cName').value = ''; $('cPhone').value = ''; $('cMk').checked = false; cLoy.reset();
+    $('formMsg').textContent = 'Adisyon açıldı. Kapatma yönetimde.' + gErr;
     await refresh();
     setTimeout(() => { $('tkBox').hidden = true; $('formMsg').textContent = 'Adisyonu yalnızca yönetim kapatabilir.'; }, 1500);
   });

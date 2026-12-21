@@ -1,4 +1,5 @@
 // Günlük / haftalık randevu takvimi. Yönetim ve çalışan panelinde ortak kullanılır.
+import { loyWatch } from './loyalty.js';
 import { sb, $, num, DAYS, esc, hm, toM, fromM, ds, pd, wd, fmtD, first, pr, errText, must, suggest, phoneKey, debtTag, tl, hitap } from './lib.js';
 
 const PX = 1.3;           // dakika başına piksel
@@ -207,6 +208,7 @@ export function calendar(host, opt) {
       <label for="coU">🛍 Ürün satışı (₺) <span class="note">— varsa; berber cirosuna girmez</span></label>
       <input id="coU" type="text" inputmode="numeric" placeholder="Ürün sattıysan tutarı yaz" autocomplete="off">
       <div class="tot" style="margin:10px 0 0"><span>Toplam</span><span class="price" id="coT">${tl(ids.reduce((a, id) => a + ((svs.find(s => s.id === id) || {}).price || 0), 0))}</span></div>
+      <div id="coL" hidden></div>
       <p class="note" style="margin:14px 0 6px">Ödeme nasıl yapıldı?</p>
       <div class="paybar"><button class="btn" type="button" data-co="Nakit">Nakit</button><button class="btn" type="button" data-co="Kart">Kart</button><button class="btn" type="button" data-co="Havale">Havale</button><button class="btn borc" type="button" data-co="Borç">Borç yaz</button></div>
       <div class="btns" style="margin-top:10px"><button class="btn ghost" type="button" id="aX" style="color:var(--ink)">Vazgeç</button></div>
@@ -216,6 +218,9 @@ export function calendar(host, opt) {
     const coSum = () => (ids.length > 1 ? [...document.querySelectorAll('[data-cop]')].reduce((a, el) => a + num(el.value), 0) : num($('coP').value));
     $('coF').addEventListener('input', () => { $('coT').textContent = tl(coSum() + num($('coU').value)); });
     const f0 = ids.length > 1 ? $('coP0') : $('coP'); f0.focus(); f0.select();
+    // Sadakat: randevunun telefonuna göre hediye hakkı
+    st.coLoy = loyWatch({ value: x.phone || '', addEventListener() {} }, $('coL'), () => ids.some(id => svs.find(s => s.id === id)?.loyalty));
+    st.coLoy.load();
   }
 
   const msgOk = x => `Merhaba ${hitap(x.customer_name)}, ${fmtD(x.day)} saat ${hm(x.at)} için ${x.service_name} randevunuz oluşturuldu (berber: ${name(x.staff_id)}). The Hair Lounge, ${opt.ctx().settings.addr}`;
@@ -288,7 +293,7 @@ export function calendar(host, opt) {
       const price = multi ? prices.reduce((a, v) => a + num(v), 0) : num($('coP').value), urun = num($('coU').value);
       host.querySelectorAll('[data-co]').forEach(b => { b.disabled = true; });
       try {
-        await must(sb.rpc('checkout_appointment', { p_id: x.id, p_pay: co.dataset.co, p_price: price, p_urun: urun, ...(multi ? { p_prices: prices.map(num) } : {}) }));
+        await must(sb.rpc('checkout_appointment', { p_id: x.id, p_pay: co.dataset.co, p_price: price, p_urun: urun, ...(multi ? { p_prices: prices.map(num) } : {}), ...(st.coLoy?.gift() ? { p_gift: true } : {}) }));
         $('cForm').innerHTML = ''; st.edit = null;
         opt.closed?.({ customer_name: x.customer_name, phone: x.phone, consent: x.consent, ticket_items: [{ price }, ...(urun ? [{ price: urun }] : [])] }, co.dataset.co);
         await opt.changed();

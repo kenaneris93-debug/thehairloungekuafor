@@ -1,5 +1,6 @@
 import { sb, configured, $, DAYS, tl, num, esc, hm, toM, ds, pd, fmtD, fmtT, wa, pr, first, sum, since, errText, must, notConfigured, requireLogin, logout, passwordButton, panelSwitch, wrongAccount, wake, suggest, pushBar, phoneKey, debtTag, hitap } from './lib.js';
 import { calendar } from './calendar.js';
+import { loyWatch, loyLine, loyOpen, loyTag, loyClick } from './loyalty.js';
 import './panel.css';
 
 const root = $('root');
@@ -33,6 +34,8 @@ const closedFlash = (t, pay) => {
   const title = pay === 'Borç' ? `${t.customer_name} adisyonu borç olarak yazıldı (${tl(sum(t))}).` : `${t.customer_name} adisyonu kapandı (${tl(sum(t))}, ${pay}).`;
   return t.consent && t.phone ? { title, text: msgFor(t), phone: t.phone } : { title, note: t.phone ? 'Müşterinin mesaj izni yok; memnuniyet mesajı gönderilmeyecek.' : 'Telefon girilmedi; memnuniyet mesajı gönderilemez.' };
 };
+// Kapanış bildirimi + memnuniyet mesajına sadakat satırı (adisyon kapandıktan sonraki duruma göre)
+const closedFlashL = async (t, pay) => { const f = closedFlash(t, pay); if (f.text) f.text += await loyLine(f.phone); return f; };
 const bt = ph => { const k = phoneKey(ph); return k && D.debt?.has(k) ? debtTag(D.debt.get(k), tl) : ''; };
 let clDay = null, edTk = null, edHost = 'tkEd';
 // Borç defteri: açık düzeltme paneli (müşteri anahtarı) ve detayı
@@ -50,7 +53,7 @@ const shared = () => { const sh = { ns: must(sb.rpc('noshow_counts')), debt: mus
 async function load(sh = shared()) {
   const today = ds(new Date());
   const mid = new Date(); mid.setHours(0, 0, 0, 0);
-  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay, dkAdv, prods, prep, wex] = await Promise.all([
+  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay, dkAdv, prods, prep, wex, lo] = await Promise.all([
     must(sb.from('settings').select('*').eq('id', 1).single()),
     must(sb.from('services').select('*').eq('active', true).order('sort')),
     must(sb.from('staff').select('*').order('sort')),
@@ -78,8 +81,9 @@ async function load(sh = shared()) {
     must(sb.rpc('product_report', period === 'ozel' && RG.pr ? { p_from: RG.pr[0], p_to: RG.pr[1] } : { p_from: ds(since(period)), p_to: today })).catch(() => []),
     // Haftalık gider özeti için kalemler (açıklamalarıyla)
     must(sb.from('expenses').select('id,day,amount,category,note,pay').gte('day', wk).lte('day', addD(wk, 6)).order('day').order('created_at')).catch(() => []),
+    loyOpen(),
   ]);
-  D.products = prods.filter(x => x.active); D.prep = prep; D.wex = wex;
+  D.products = prods.filter(x => x.active); D.prep = prep; D.wex = wex; D.lo = lo;
   D.daily = daily; D.wpay = wpay; D.dkAdv = dkAdv;
   D.adv = adv;
   D.cats = catRows.map(x => x.name);
@@ -148,13 +152,15 @@ async function loadCustomers() {
     $('mInfo').textContent = `${custs.length} müşteri${custs.length === 1000 ? ' (son gelen 1000 gösteriliyor, arama yapın)' : ''}. Kayıtlar telefon numarasına göre birleştirilir; telefonu olmayan kayıtlar listede yer almaz.`;
   } catch (err) { $('mList').innerHTML = `<p class="err">${esc(errText(err))}</p>`; }
 }
+const LY = () => D.settings?.loyalty || {};
 const ST_TR = { noshow: 'gelmedi', approved: 'onaylı', pending: 'onay bekliyor', rejected: 'reddedildi', cancelled: 'iptal', open: 'açık', closed: 'kapalı' };
 async function showCustomer(key) {
   custKey = key;
   const c = custs.find(x => x.key === key);
   try {
-    const [H, note] = await Promise.all([must(sb.rpc('customer_history', { p_key: key })), must(sb.rpc('get_note', { p_phone: c.phone }))]);
+    const [H, note, ls] = await Promise.all([must(sb.rpc('customer_history', { p_key: key })), must(sb.rpc('get_note', { p_phone: c.phone })), must(sb.rpc('loyalty_status', { p_phone: c.phone })).catch(() => null)]);
     $('mDet').innerHTML = `<div class="box"><div class="ptitle" style="margin:0 0 8px"><h3 style="margin:0">${esc(c.name)}</h3><a class="btn sm" style="background:#1c9e4f;color:#fff" href="${wa(c.phone, `Merhaba ${hitap(c.name)}, `)}" target="_blank" rel="noopener">WhatsApp</a></div>
+      ${ls && ls.active ? `<p class="loy${ls.avail ? ' on' : ''}">🎁 ${ls.avail ? `<b>Hediye hakkı var:</b> ${esc(ls.gift)} (sonraki saç kesimli gelişte)` : `Sadakat: ${ls.visits % ls.every}/${ls.every} geliş · ${ls.every}. gelişte ${esc(ls.gift)} hediye`}${ls.used ? ` · ${ls.used} hediye kullandı` : ''}</p>` : ''}
       <details id="mEd" style="margin:0 0 14px"><summary class="btn ghost sm" style="color:var(--ink);display:inline-flex">✎ Bilgileri düzenle</summary>
         <div class="grid2" style="gap:0 12px;margin-top:8px">
           <div><label for="mEdN">Ad soyad</label><input id="mEdN" maxlength="80" value="${esc(c.name)}" autocomplete="off"></div>
@@ -228,7 +234,9 @@ function renderTkPrices() {
     }).join('');
   }
   $('tTot').textContent = tl(picked.reduce((a, x) => a + x.p * (x.q || 1), 0) + num($('tUr').value));
+  tLoy?.redraw();
 }
+let tLoy = null;
 
 function render() {
   const T = [['randevu', 'Randevular', D.msgs.length + D.pending.length], ['ciro', 'Ciro'], ['avans', 'Avans'], ['musteri', 'Müşteriler'], ['ayar', 'Ayarlar']];
@@ -253,7 +261,7 @@ function render() {
   }).join('') : '<p class="empty">Bekleyen randevu talebi yok.</p>';
 
   if (!$('allOpen').contains(document.activeElement)) {
-    $('allOpen').innerHTML = D.open.length ? D.open.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">${esc(stName(t.staff_id))} · ${fmtT(t.opened_at)}</span></header>${t.consent ? '' : '<p class="note" style="margin:6px 0 0">Mesaj izni yok</p>'}<div class="items">${t.ticket_items.map(i => `<label class="it${i.product_id ? ' pr' : ''}" for="ip-${i.id}"><span>${i.product_id ? '🛍 ' : ''}${esc(i.service_name)}${i.price !== i.list_price ? `<small>Liste fiyatı ${tl(i.list_price)}</small>` : ''}</span><input type="text" inputmode="numeric" id="ip-${i.id}" data-tid="${t.id}" data-iid="${i.id}" value="${i.price}" aria-label="${esc(i.service_name)} ücreti">${i.product_id && t.ticket_items.length > 1 ? `<button class="x" type="button" data-rmpr="${i.id}" aria-label="${esc(i.service_name)} ürününü çıkar">✕</button>` : ''}</label>`).join('')}</div>${D.products.length ? `<select class="addpr" data-addpr="${t.id}" aria-label="Adisyona ürün ekle"><option value="">🛍 + Ürün ekle…</option>${D.products.map(v => `<option value="${v.id}">${esc(v.name)} · ${tl(v.price)}</option>`).join('')}</select>` : ''}<div class="addur"><input inputmode="numeric" data-urin="${t.id}" placeholder="🛍 Ürün tutarı ₺" aria-label="Adisyona ürün tutarı ekle"><button class="btn sm" type="button" data-addur="${t.id}">Ürün ekle</button></div><div class="tot" style="margin:0 0 10px"><span>Toplam</span><span class="price" id="tt-${t.id}">${tl(sum(t))}</span></div><p class="note" style="margin:0 0 6px">Adisyonu kapat — ödeme şekli:</p><div class="paybar"><button class="btn sm" data-close="${t.id}" data-pay="Nakit">Kapat · Nakit</button><button class="btn sm" data-close="${t.id}" data-pay="Kart">Kapat · Kart</button><button class="btn sm" data-close="${t.id}" data-pay="Havale">Kapat · Havale</button><button class="btn sm borc" data-close="${t.id}" data-pay="Borç" title="Müşteri sonra ödeyecek">Borç yaz</button></div><button class="linkdel" data-deltk="${t.id}">Yanlış açıldı, sil</button></div>`).join('') : '<p class="empty">Açık adisyon yok.</p>';
+    $('allOpen').innerHTML = D.open.length ? D.open.map(t => `<div class="tk"><header><b>${esc(t.customer_name)}${bt(t.phone)}</b><span class="tag">${esc(stName(t.staff_id))} · ${fmtT(t.opened_at)}</span></header>${t.consent ? '' : '<p class="note" style="margin:6px 0 0">Mesaj izni yok</p>'}${loyTag(D.lo, t.id)}<div class="items">${t.ticket_items.map(i => `<label class="it${i.product_id ? ' pr' : ''}" for="ip-${i.id}"><span>${i.gift ? '🎁 ' : i.product_id ? '🛍 ' : ''}${esc(i.service_name)}${i.price !== i.list_price ? `<small>Liste fiyatı ${tl(i.list_price)}</small>` : ''}</span><input type="text" inputmode="numeric" id="ip-${i.id}" data-tid="${t.id}" data-iid="${i.id}" value="${i.price}" aria-label="${esc(i.service_name)} ücreti">${i.product_id && t.ticket_items.length > 1 ? `<button class="x" type="button" data-rmpr="${i.id}" aria-label="${esc(i.service_name)} ürününü çıkar">✕</button>` : ''}</label>`).join('')}</div>${D.products.length ? `<select class="addpr" data-addpr="${t.id}" aria-label="Adisyona ürün ekle"><option value="">🛍 + Ürün ekle…</option>${D.products.map(v => `<option value="${v.id}">${esc(v.name)} · ${tl(v.price)}</option>`).join('')}</select>` : ''}<div class="addur"><input inputmode="numeric" data-urin="${t.id}" placeholder="🛍 Ürün tutarı ₺" aria-label="Adisyona ürün tutarı ekle"><button class="btn sm" type="button" data-addur="${t.id}">Ürün ekle</button></div><div class="tot" style="margin:0 0 10px"><span>Toplam</span><span class="price" id="tt-${t.id}">${tl(sum(t))}</span></div><p class="note" style="margin:0 0 6px">Adisyonu kapat — ödeme şekli:</p><div class="paybar"><button class="btn sm" data-close="${t.id}" data-pay="Nakit">Kapat · Nakit</button><button class="btn sm" data-close="${t.id}" data-pay="Kart">Kapat · Kart</button><button class="btn sm" data-close="${t.id}" data-pay="Havale">Kapat · Havale</button><button class="btn sm borc" data-close="${t.id}" data-pay="Borç" title="Müşteri sonra ödeyecek">Borç yaz</button></div><button class="linkdel" data-deltk="${t.id}">Yanlış açıldı, sil</button></div>`).join('') : '<p class="empty">Açık adisyon yok.</p>';
     renderTk();
   }
 
@@ -547,6 +555,18 @@ function renderSettings() {
     ${D.services.map((s, i) => `<div class="set sv"><input data-sv="${s.id}:name" value="${esc(s.name)}" aria-label="Hizmet adı"><input type="text" inputmode="numeric" data-sv="${s.id}:price" value="${s.price}" aria-label="Fiyat"><input type="text" inputmode="numeric" data-sv="${s.id}:price_max" value="${s.price_max ?? ''}" placeholder="—" aria-label="En yüksek fiyat"><input type="number" min="5" step="5" data-sv="${s.id}:duration" value="${s.duration}" aria-label="Süre (dakika)"><span class="svb"><button class="x" type="button" data-svmv="${s.id}" data-d="-1" aria-label="${esc(s.name)} yukarı taşı" ${i === 0 ? 'disabled' : ''}>↑</button><button class="x" type="button" data-svmv="${s.id}" data-d="1" aria-label="${esc(s.name)} aşağı taşı" ${i === D.services.length - 1 ? 'disabled' : ''}>↓</button><button class="x" type="button" data-delsv="${s.id}" aria-label="${esc(s.name)} hizmetini kaldır">✕</button></span></div>`).join('')}
     <button class="btn sm" id="addSv">+ Hizmet ekle</button>
     <p class="note">"En fazla" doluysa fiyat aralık olarak gösterilir; gerçek tutarı berber adisyonda girer. ↑ ↓ ile sırayı değiştirin; sitede ve adisyonda bu sırayla görünür.</p></div>
+  <div class="box" style="margin-top:24px"><h3>🎁 Sadakat: her ${esc(String(LY().every))}. gelişte hediye</h3>
+    <p class="note" style="margin:0 0 10px">Telefon numarasına göre sayılır. Aşağıda işaretli hizmetlerden biri olan her geliş 1 sayılır (sadece sakal gibi işaretsiz gelişler sayılmaz). Hak doğunca adisyonda <b>🎁 Hediye</b> seçeneği çıkar; hediye 0 ₺ olarak eklenir. Kullanılmayan hak dönem sonuna kadar saklanır.</p>
+    <label class="chk"><input type="checkbox" data-ly="on" ${LY().on ? 'checked' : ''}><span>Kampanya açık</span></label>
+    <div class="grid2" style="gap:0 12px">
+      <div><label for="lyF">Başlangıç</label><input id="lyF" type="date" data-ly="from" value="${esc(LY().from || '')}"></div>
+      <div><label for="lyT">Bitiş</label><input id="lyT" type="date" data-ly="to" value="${esc(LY().to || '')}"></div>
+      <div><label for="lyE">Kaçıncı gelişte hediye</label><input id="lyE" type="number" min="2" max="20" data-ly="every" value="${esc(String(LY().every || 5))}"></div>
+      <div><label for="lyG">Hediye hizmeti</label><select id="lyG" data-ly="gift"><option value="">Seçin</option>${D.services.map(v => `<option value="${v.id}" ${v.id === LY().gift ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
+    </div>
+    <label style="margin-top:12px">Sayılan hizmetler</label>
+    <div class="chips">${D.services.map(v => `<label class="chk lyv"><input type="checkbox" data-sv="${v.id}:loyalty" ${v.loyalty ? 'checked' : ''}><span>${esc(v.name)}</span></label>`).join('')}</div>
+  </div>
   <details class="box" style="margin-top:24px" ${D.products.length ? 'open' : ''}><summary><h3 style="display:inline">🛍 Ürünler ve stok</h3> <span class="note">(isteğe bağlı)</span></summary><p class="note">Gerek yok: adisyondaki <b>🛍 Ürün satışı (₺)</b> kutusuna tutarı yazmak yeterli. Buraya yalnızca stoğunu takip etmek istediğin ürünleri ekle.</p>
     ${D.products.length ? `<div class="set pd"><span class="hd">Ürün</span><span class="hd">Satış ₺</span><span class="hd">Alış ₺</span><span class="hd">Stok</span><span></span></div>` : ''}
     ${D.products.map(s => `<div class="set pd"><input data-pd="${s.id}:name" value="${esc(s.name)}" aria-label="Ürün adı" maxlength="60"><input type="text" inputmode="numeric" data-pd="${s.id}:price" value="${s.price}" aria-label="Satış fiyatı"><input type="text" inputmode="numeric" data-pd="${s.id}:cost" value="${s.cost ?? ''}" placeholder="—" aria-label="Alış fiyatı"><input type="text" inputmode="numeric" data-pd="${s.id}:stock" value="${s.stock}" aria-label="Stok adedi" class="${s.stock < 3 ? 'low' : ''}"><button class="x" type="button" data-delpd="${s.id}" aria-label="${esc(s.name)} ürününü kaldır">✕</button></div>`).join('') || '<p class="empty">Henüz ürün yok.</p>'}
@@ -564,6 +584,11 @@ async function saveField(el) {
       if (g && !/^G-[A-Z0-9]{4,15}$/.test(g)) { say('Ölçüm kimliği G- ile başlamalı (örn. G-AB12CD34EF).', true); return false; }
       el.value = g; D.settings.ga_id = g; await must(sb.from('settings').update({ ga_id: g }).eq('id', 1));
     } else if (d.k) { D.settings[d.k] = v; await must(sb.from('settings').update({ [d.k]: v }).eq('id', 1)); }
+    else if (d.ly) {
+      const L = { ...LY(), [d.ly]: d.ly === 'on' ? !!v : d.ly === 'every' ? Math.max(2, Math.min(20, num(v) || 5)) : (v || null) };
+      if (L.from && L.to && L.from > L.to) { say('Bitiş tarihi başlangıçtan önce olamaz.', true); return false; }
+      await must(sb.from('settings').update({ loyalty: L }).eq('id', 1)); D.settings.loyalty = L;
+    }
     else if (d.h) {
       const [i, f] = d.h.split(':'); D.settings.hours[i][f] = v;
       await must(sb.from('settings').update({ hours: D.settings.hours }).eq('id', 1));
@@ -574,7 +599,7 @@ async function saveField(el) {
       Object.assign(D.staff.find(s => s.id === id), { [f]: val });
     } else if (d.sv) {
       const [id, f] = d.sv.split(':');
-      const val = f === 'name' ? v : f === 'price_max' ? (num(v) > 0 ? num(v) : null) : num(v);
+      const val = f === 'loyalty' ? !!v : f === 'name' ? v : f === 'price_max' ? (num(v) > 0 ? num(v) : null) : num(v);
       await must(sb.from('services').update({ [f]: val }).eq('id', id));
       Object.assign(D.services.find(s => s.id === id), { [f]: val });
     } else if (d.pd) {
@@ -591,7 +616,7 @@ async function saveField(el) {
 // Ayarlar: değişiklikler "Kaydet"e basınca kaydedilir
 const dirty = new Set();
 function markDirty(el) {
-  if (!el.matches('[data-k],[data-h],[data-st],[data-sv],[data-pd]')) return;
+  if (!el.matches('[data-k],[data-h],[data-st],[data-sv],[data-pd],[data-ly]')) return;
   dirty.add(el); el.classList.add('dirty'); showSaveBar();
 }
 function showSaveBar() {
@@ -643,6 +668,8 @@ function bind() {
       catch (err) { flash = { title: 'Silinemedi', note: errText(err), err: true }; }
       await refresh(); return;
     }
+    const lc = await loyClick(e, err => { flash = { title: 'Hediye işlenemedi', note: errText(err), err: true }; });
+    if (lc) { document.activeElement?.blur?.(); await refresh(); return; }
     const aur = e.target.closest('[data-addur]');
     if (aur) {
       const inp = document.querySelector(`[data-urin="${aur.dataset.addur}"]`), v = num(inp.value);
@@ -836,7 +863,7 @@ function bind() {
         document.activeElement?.blur?.();
         const t = D.open.find(x => x.id === cl.dataset.close);
         await must(sb.rpc('close_ticket', { p_id: t.id, p_pay: cl.dataset.pay, p_prices: t.ticket_items.map(i => ({ id: i.id, price: i.price })) }));
-        flash = closedFlash(t, cl.dataset.pay);
+        flash = await closedFlashL(t, cl.dataset.pay);
       } else if (cn) {
         const a = D.approved.find(x => x.id === cn.dataset.cancel);
         if (!window.confirm(`${a.customer_name} randevusu iptal edilsin mi?`)) { btn.disabled = false; return; }
@@ -869,7 +896,8 @@ function bind() {
     else if (d.tq) x.q = Math.max(1, Math.min(20, num(e.target.value) || 1)); else x.p = num(e.target.value);
     renderTkPrices();
   });
-  suggest({ name: $('tN'), phone: $('tP'), consent: $('tC'), onPick: c => { if (c.last_staff_id && D.staff.some(x => x.id === c.last_staff_id && x.active) && !$('tB').value) $('tB').value = c.last_staff_id; } });
+  tLoy = loyWatch($('tP'), $('tLoy'), () => picked.some(x => !x.pid && D.services.find(s => s.id === x.id)?.loyalty));
+  suggest({ name: $('tN'), phone: $('tP'), consent: $('tC'), onPick: c => { tLoy.load(); if (c.last_staff_id && D.staff.some(x => x.id === c.last_staff_id && x.active) && !$('tB').value) $('tB').value = c.last_staff_id; } });
   let busyTk = false;
   const openTk = async pay => {
     if (busyTk) return;
@@ -889,12 +917,15 @@ function bind() {
     try {
       const id = await must(sb.rpc('open_ticket', { p_name: n, p_phone: p, p_consent: $('tC').checked, p_items: [...picked.flatMap(x => x.pid ? Array.from({ length: x.q || 1 }, () => ({ product_id: x.pid, price: x.p })) : Array.from({ length: x.q || 1 }, () => ({ service_id: x.id, price: x.p }))), ...(ur ? [{ urun: ur }] : [])], p_appointment: null, p_staff: $('tB').value }));
       const t = { customer_name: n || 'Ürün satışı', phone: p, consent: $('tC').checked, ticket_items: [...picked.flatMap(x => Array.from({ length: x.q || 1 }, () => ({ price: x.p }))), ...(ur ? [{ price: ur }] : [])] };
+      let gErr = '';
+      if (tLoy.gift()) { try { await must(sb.rpc('add_gift', { p_ticket: id })); } catch (err) { gErr = 'Hediye eklenemedi: ' + errText(err); } }
       if (pay) {
         const items = await must(sb.from('ticket_items').select('id,price').eq('ticket_id', id));
         await must(sb.rpc('close_ticket', { p_id: id, p_pay: pay, p_prices: items.map(i => ({ id: i.id, price: i.price })) }));
-        flash = closedFlash(t, pay);
+        flash = await closedFlashL(t, pay);
       } else flash = { title: `${t.customer_name} adisyonu açıldı.`, note: 'Aşağıdaki "Açık adisyonlar" listesinden Nakit, Kart veya Havale ile kapatabilirsiniz.' };
-      picked = []; $('tUr').value = ''; $('tN').value = ''; $('tP').value = ''; $('tC').checked = false; $('tkBox').hidden = true;
+      if (gErr) flash.note = (flash.note ? flash.note + ' ' : '') + gErr;
+      picked = []; $('tUr').value = ''; $('tN').value = ''; $('tP').value = ''; $('tC').checked = false; $('tkBox').hidden = true; tLoy.reset();
       msg('Müşteri hemen ödüyorsa "Aç ve kapat" düğmelerini kullanın; ciroya o anda işlenir.');
       document.activeElement?.blur?.();
       await refresh(); scrollTo({ top: 0, behavior: 'smooth' });
@@ -1047,7 +1078,7 @@ function refresh() {
   cal = calendar($('calHost'), {
     admin: true, myStaff: null, ctx: () => D,
     notify: f => { flash = f; render(); scrollTo({ top: 0, behavior: 'smooth' }); },
-    closed: (t, pay) => { flash = closedFlash(t, pay); render(); scrollTo({ top: 0, behavior: 'smooth' }); },
+    closed: async (t, pay) => { flash = await closedFlashL(t, pay); render(); scrollTo({ top: 0, behavior: 'smooth' }); },
     changed: async () => { await load(); render(); },
   });
   if (location.hash === '#hafta') { tab = 'ciro'; sub = 'hafta'; }

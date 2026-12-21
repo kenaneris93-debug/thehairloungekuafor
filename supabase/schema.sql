@@ -2468,3 +2468,160 @@ begin
 end $$;
 revoke execute on function public.my_collections(timestamptz) from public, anon;
 grant execute on function public.my_collections(timestamptz) to authenticated;
+
+-- ============================================================
+-- SADAKAT: saç kesimi olan her N. gelişte hediye hizmet (2027: her 5. gelişte saç bakımı)
+-- Sayım telefon numarasına göre; yalnızca "sadakate sayılır" işaretli hizmetleri içeren kapanmış adisyonlar.
+-- Hediye, adisyona 0 ₺'lik "gift" kalemi olarak eklenir; kullanılmayan hak dönem sonuna kadar saklanır.
+-- ============================================================
+alter table public.services add column if not exists loyalty boolean not null default false;
+alter table public.ticket_items add column if not exists gift boolean not null default false;
+alter table public.settings add column if not exists loyalty jsonb not null
+  default '{"on": true, "from": "2027-01-01", "to": "2027-12-31", "every": 5, "gift": null}';
+-- İlk kurulum: saç kesimi içeren hizmetler sayılır, hediye "Saç bakımı" (yönetim sonradan Ayarlar'dan değiştirebilir)
+do $$ begin
+  if not exists (select 1 from public.services where loyalty) then
+    update public.services set loyalty = true where lower(name) in ('saç kesimi', 'saç + sakal kesimi', 'saç + sakal + kaş');
+  end if;
+  update public.settings set loyalty = jsonb_set(loyalty, '{gift}', to_jsonb(s.id::text))
+    from (select id from public.services where lower(trim(name)) = 'saç bakımı' order by active desc limit 1) s
+   where settings.id = 1 and settings.loyalty->>'gift' is null;
+end $$;
+
+create or replace function private.loyalty_state(p_key text, p_exclude uuid default null)
+returns table(visits int, used int, avail int, every int, active boolean, gift text)
+language plpgsql stable security definer set search_path = public as $$
+declare c jsonb; f date; t date;
+begin
+  select s.loyalty into c from settings s where s.id = 1;
+  f := coalesce((c->>'from')::date, '2027-01-01'); t := coalesce((c->>'to')::date, '2027-12-31');
+  every := greatest(2, coalesce((c->>'every')::int, 5));
+  select sv.name into gift from services sv where sv.id = (c->>'gift')::uuid;
+  active := coalesce((c->>'on')::boolean, false) and gift is not null and salon_today() between f and t;
+  select count(*)::int into visits from tickets tk
+   where tk.status = 'closed' and phone_key(tk.phone) = p_key and tk.id is distinct from p_exclude
+     and (tk.closed_at at time zone 'Europe/Istanbul')::date between f and t
+     and exists (select 1 from ticket_items i join services s on lower(s.name) = lower(i.service_name) and s.loyalty
+                  where i.ticket_id = tk.id and not i.gift and i.product_id is null);
+  select count(*)::int into used from ticket_items i join tickets tk on tk.id = i.ticket_id
+   where i.gift and phone_key(tk.phone) = p_key
+     and coalesce((tk.closed_at at time zone 'Europe/Istanbul')::date, salon_today()) between f and t;
+  -- Şu anki geliş de sayılır: 4 kapanmış gelişten sonra 5. gelişte hak doğar
+  avail := case when active and p_key is not null then greatest(0, (visits + 1) / every - used) else 0 end;
+  return next;
+end $$;
+revoke all on function private.loyalty_state(text, uuid) from public, anon, authenticated;
+
+create or replace function public.loyalty_status(p_phone text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare r record;
+begin
+  if not is_admin() and my_staff_id() is null then raise exception 'Yetki yok'; end if;
+  if phone_key(p_phone) is null then return null; end if;
+  select * into r from private.loyalty_state(phone_key(p_phone));
+  return jsonb_build_object('visits', r.visits, 'used', r.used, 'avail', r.avail, 'every', r.every, 'active', r.active, 'gift', r.gift);
+end $$;
+revoke execute on function public.loyalty_status(text) from public, anon;
+grant execute on function public.loyalty_status(text) to authenticated;
+
+-- Adisyona hediye kalemi ekler (kontroller burada; çağıran yetkiyi kendisi denetler)
+create or replace function private.gift_insert(p_ticket uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare tk tickets; r record; c jsonb;
+begin
+  select * into tk from tickets where id = p_ticket;
+  if phone_key(tk.phone) is null then raise exception 'Hediye için müşterinin telefonu gerekli'; end if;
+  if exists (select 1 from ticket_items where ticket_id = p_ticket and gift) then raise exception 'Bu adisyonda hediye zaten var'; end if;
+  if not exists (select 1 from ticket_items i join services s on lower(s.name) = lower(i.service_name) and s.loyalty
+                  where i.ticket_id = p_ticket and not i.gift and i.product_id is null) then
+    raise exception 'Hediye, saç kesimi olan gelişte verilir'; end if;
+  -- Bu adisyonun kendisi sayılmaz (randevudan kapatmada adisyon zaten kapalı oluşur)
+  select * into r from private.loyalty_state(phone_key(tk.phone), p_ticket);
+  if not r.active then raise exception 'Sadakat kampanyası şu an aktif değil'; end if;
+  if r.avail < 1 then raise exception 'Bu müşterinin hediye hakkı yok (% / % geliş)', r.visits, r.every; end if;
+  insert into ticket_items(ticket_id, service_name, list_price, price, gift) values (p_ticket, r.gift, 0, 0, true);
+end $$;
+revoke all on function private.gift_insert(uuid) from public, anon, authenticated;
+
+create or replace function public.add_gift(p_ticket uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare tk tickets;
+begin
+  select * into tk from tickets where id = p_ticket for update;
+  if not found or tk.status <> 'open' then raise exception 'Açık adisyon bulunamadı'; end if;
+  if not is_admin() and tk.staff_id is distinct from my_staff_id() then raise exception 'Yetki yok'; end if;
+  perform private.gift_insert(p_ticket);
+end $$;
+revoke execute on function public.add_gift(uuid) from public, anon;
+grant execute on function public.add_gift(uuid) to authenticated;
+
+create or replace function public.remove_gift(p_ticket uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare tk tickets;
+begin
+  select * into tk from tickets where id = p_ticket for update;
+  if not found or tk.status <> 'open' then raise exception 'Açık adisyon bulunamadı'; end if;
+  if not is_admin() and tk.staff_id is distinct from my_staff_id() then raise exception 'Yetki yok'; end if;
+  delete from ticket_items where ticket_id = p_ticket and gift;
+end $$;
+revoke execute on function public.remove_gift(uuid) from public, anon;
+grant execute on function public.remove_gift(uuid) to authenticated;
+
+-- Açık adisyonların hediye durumu (yönetim: hepsi; personel: kendi adisyonları)
+create or replace function public.loyalty_open()
+returns table(ticket_id uuid, visits int, every int, avail int, has_gift boolean, eligible boolean)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() and my_staff_id() is null then raise exception 'Yetki yok'; end if;
+  return query
+    select tk.id, r.visits, r.every, r.avail,
+           exists (select 1 from ticket_items i where i.ticket_id = tk.id and i.gift),
+           exists (select 1 from ticket_items i join services s on lower(s.name) = lower(i.service_name) and s.loyalty
+                    where i.ticket_id = tk.id and not i.gift and i.product_id is null)
+      from tickets tk cross join lateral private.loyalty_state(phone_key(tk.phone)) r
+     where tk.status = 'open' and phone_key(tk.phone) is not null and r.active
+       and (is_admin() or tk.staff_id = my_staff_id());
+end $$;
+revoke execute on function public.loyalty_open() from public, anon;
+grant execute on function public.loyalty_open() to authenticated;
+
+-- Randevudan adisyon kapatırken hediye (p_gift)
+drop function if exists public.checkout_appointment(uuid, text, int, int, int[]);
+create or replace function public.checkout_appointment(p_id uuid, p_pay text, p_price int, p_urun int default 0, p_prices int[] default null, p_gift boolean default false)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare a appointments; tid uuid; ids uuid[]; i int; pr int; sv services;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if p_pay not in ('Kart','Nakit','Havale','Borç') then raise exception 'Ödeme şekli geçersiz'; end if;
+  if coalesce(p_urun, 0) < 0 or p_urun > 100000 then raise exception 'Ürün tutarı geçersiz'; end if;
+  select * into a from appointments where id = p_id for update;
+  if not found or a.status <> 'approved' then raise exception 'Onaylı randevu bulunamadı'; end if;
+  if a.staff_id is null then raise exception 'Randevunun berberi yok'; end if;
+  if exists (select 1 from tickets where appointment_id = p_id) then raise exception 'Bu randevunun adisyonu zaten var'; end if;
+  ids := array[a.service_id] || coalesce(a.extra_services, '{}');
+  if p_prices is not null and cardinality(p_prices) <> cardinality(ids) then raise exception 'Fiyat sayısı işlem sayısıyla uyuşmuyor'; end if;
+  if p_prices is null and (p_price is null or p_price < 0) then raise exception 'Fiyat geçersiz'; end if;
+  if exists (select 1 from unnest(p_prices) x where x is null or x < 0) then raise exception 'Fiyat geçersiz'; end if;
+  insert into tickets(staff_id, appointment_id, customer_name, phone, consent, status, pay, closed_at, closed_by)
+    values (a.staff_id, a.id, a.customer_name, a.phone, a.consent, 'closed', p_pay, now(), auth.uid())
+    returning id into tid;
+  if p_prices is null and cardinality(ids) = 1 or a.service_id is null then
+    select * into sv from services where id = a.service_id;
+    insert into ticket_items(ticket_id, service_name, list_price, price)
+      values (tid, a.service_name, coalesce(sv.price, p_price), p_price);
+  else
+    for i in 1 .. cardinality(ids) loop
+      select * into sv from services where id = ids[i];
+      pr := coalesce(p_prices[i], case when i = 1 then p_price else sv.price end);
+      insert into ticket_items(ticket_id, service_name, list_price, price) values (tid, coalesce(sv.name, 'Hizmet'), coalesce(sv.price, pr), pr);
+    end loop;
+  end if;
+  if coalesce(p_urun, 0) > 0 then
+    insert into ticket_items(ticket_id, service_name, list_price, price, product_id)
+      values (tid, 'Ürün', p_urun, p_urun, 'a0000000-0000-0000-0000-0000000000a1');
+  end if;
+  if p_gift then perform private.gift_insert(tid); end if;
+  return tid;
+end $$;
+revoke execute on function public.checkout_appointment(uuid, text, int, int, int[], boolean) from public, anon;
+grant execute on function public.checkout_appointment(uuid, text, int, int, int[], boolean) to authenticated;
