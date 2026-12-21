@@ -171,3 +171,11 @@
 .bk-add{flex-basis:100%;margin:0}
 .bk-add select{width:100%;min-height:42px;border-radius:12px;border:1px dashed var(--ac);background:#fff;padding:6px 10px;font:inherit;font-size:14px;color:var(--ink)}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.spb .slots .chip.busy{text-decoration:none;background:repeating-linear-gradient(135deg,#eee 0 6px,#e4e4e4 6px 12px);color:#9a9a9a;border-color:transparent;cursor:not-allowed;display:flex;flex-direction:column;align-items:center;line-height:1.1;opacity:1}
+.spb .slots .chip.busy small{text-decoration:none;font-size:10px;letter-spacing:.04em}
+.bk-leg{grid-column:1/-1;display:flex;gap:14px;align-items:center;margin:0 0 2px;font-size:13px;color:#666}
+.bk-leg span{display:flex;align-items:center;gap:5px}
+.bk-leg i{width:14px;height:14px;border-radius:4px;display:inline-block}
+.bk-leg i.f{background:var(--cd);border:1px solid #ccc}
+.bk-leg i.b{background:repeating-linear-gradient(135deg,#eee 0 3px,#d8d8d8 3px 6px)}
+.bk-leg b{margin-left:auto;color:#c8202f;font-weight:600}

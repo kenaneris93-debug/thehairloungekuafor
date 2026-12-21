@@ -34,6 +34,20 @@ function clash(st, date, t, dur) {
   return S.busy.some(a => a.staff_id === st && a.day === date && t < toM(a.at) + a.duration && toM(a.at) < t + dur);
 }
 
+// Gün ızgarası: çalışma saatleri içindeki tüm başlangıç saatleri, boş olanlar işaretli (dolu saatler de gösterilir)
+function grid(date, svcId, stId) {
+  const free = new Set(slots(date, svcId, stId).map(([t]) => t));
+  const d = pd(date), h = (S.settings.hours || [])[wd(d)];
+  if (!h || !h.open || (S.settings.closed_days || []).includes(date) || !S.services.some(s => s.id === svcId)) return [];
+  const dur = bkDur(), now = new Date(), today = date === ds(now), nowM = now.getHours() * 60 + now.getMinutes(), all = new Set();
+  for (const st of (stId === 'any' ? S.staff : S.staff.filter(s => s.id === stId))) {
+    if (+st.off_day === wd(d)) continue;
+    const a = Math.max(toM(h.s), toM(st.start_time)), b = Math.min(toM(h.e), toM(st.end_time));
+    for (let t = Math.ceil(a / 30) * 30; t + dur <= b; t += 30) if (!(today && t <= nowM + 30)) all.add(t);
+  }
+  return [...all].sort((x, y) => x - y).map(t => [t, free.has(t)]);
+}
+
 function slots(date, svcId, stId) {
   const d = pd(date), h = (S.settings.hours || [])[wd(d)];
   if (!h || !h.open || (S.settings.closed_days || []).includes(date)) return [];
@@ -125,9 +139,11 @@ function renderBook() {
     const w = i === 0 ? 'Bugün' : i === 1 ? 'Yarın' : x.toLocaleDateString('tr-TR', { weekday: 'short' });
     return `<button type="button" class="chip" data-day="${k}" aria-pressed="${k === bk.date}" ${n ? '' : 'disabled'}>${w}<br>${x.getDate()} ${x.toLocaleDateString('tr-TR', { month: 'short' })}</button>`;
   }).join('');
-  const sl = slots(bk.date, bk.svc, bk.staff);
-  if (!sl.some(([t]) => fromM(t) === bk.time)) bk.time = null;
-  $('bSlots').innerHTML = sl.length ? sl.map(([t]) => `<button type="button" class="chip" data-time="${fromM(t)}" aria-pressed="${fromM(t) === bk.time}">${fromM(t)}</button>`).join('') : '<p class="empty">Bu gün için boş saat yok.</p>';
+  const gr = grid(bk.date, bk.svc, bk.staff), nFree = gr.filter(([, f]) => f).length;
+  if (!gr.some(([t, f]) => f && fromM(t) === bk.time)) bk.time = null;
+  $('bSlots').innerHTML = gr.length ? `<p class="bk-leg"><span><i class="f"></i>Boş</span><span><i class="b"></i>Dolu</span>${nFree ? '' : '<b>Bu gün dolu</b>'}</p>` +
+    gr.map(([t, f]) => f ? `<button type="button" class="chip" data-time="${fromM(t)}" aria-pressed="${fromM(t) === bk.time}">${fromM(t)}</button>`
+      : `<button type="button" class="chip busy" disabled aria-label="${fromM(t)} dolu"><s>${fromM(t)}</s><small>dolu</small></button>`).join('') : '<p class="empty">Bu gün kapalı.</p>';
   $('bSum').textContent = bk.time ? `${fmtD(bk.date)}, saat ${bk.time}` : 'Saat seçin';
   $('dockTxt').textContent = bk.time ? `Randevu al · ${bk.time}` : 'Randevu al';
 }
@@ -153,7 +169,7 @@ document.addEventListener('click', e => {
 
 $('bSel').addEventListener('change', e => { const sl = e.target.closest('[data-addx]'); if (!sl || !sl.value) return; bk.extra.push(sl.value); bk.date = null; bk.time = null; renderBook(); });
 $('bSel').addEventListener('click', e => { const b = e.target.closest('[data-xrm]'); if (!b) return; bk.extra.splice(+b.dataset.xrm, 1); bk.date = null; bk.time = null; renderBook(); });
-$('bSt').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b) return; bk.staff = b.dataset.st; bk.date = null; renderBook(); });
+$('bSt').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b) return; bk.staff = b.dataset.st; if (bk.date && !slots(bk.date, bk.svc, bk.staff).length) bk.date = null; renderBook(); });
 $('bDays').addEventListener('click', e => { const b = e.target.closest('[data-day]'); if (!b) return; bk.date = b.dataset.day; bk.time = null; renderBook(); });
 $('bSlots').addEventListener('click', e => { const b = e.target.closest('[data-time]'); if (!b) return; bk.time = b.dataset.time; renderBook(); });
 
