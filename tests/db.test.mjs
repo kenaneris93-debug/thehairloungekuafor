@@ -750,6 +750,18 @@ console.log('\nSadakat (5. gelişte hediye)');
   await db.query(`update settings set loyalty = jsonb_set(loyalty, '{on}', 'false') where id = 1`);
 }
 
+
+// Çakışan randevu: yine de ekle
+{
+  const d = MON;
+  const r = await fails_('authenticated', ADMIN, `select save_appointment(null,'Ikinci','',$1,$2,$3,'22:00',false)`, [svc, mert, d]);
+  ok(/başka randevusu var: Telefon Müşterisi/.test(r || ''), 'Çakışma mesajı mevcut randevunun adını verir');
+  const f = await as('authenticated', ADMIN, `select save_appointment(null,'Bekleme Müşterisi','',$1,$2,$3,'22:30',false,'{}',true) id`, [svc, mert, d]);
+  ok(!!f.rows[0].id, 'Yine de ekle ile çakışan randevu yazılır');
+  const g = await as('authenticated', MERT, `select save_appointment(null,'Bekleme İki','',$1,$2,$3,'22:30',false,'{}',true) id`, [svc, mert, d]);
+  ok(!!g.rows[0].id, 'Çalışan kendi takvimine yine de ekleyebilir');
+  ok(!!(await fails_('authenticated', MERT, `select save_appointment(null,'X Y','',$1,$2,$3,'22:30',false,'{}',true)`, [svc, emre, d])), 'Yine de ekle başka berberin takvimine yazdırmaz');
+}
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

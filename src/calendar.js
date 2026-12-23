@@ -104,7 +104,8 @@ export function calendar(host, opt) {
           evs.map(x => {
             const li = c.lanes.findIndex(l => l.id === x.staff_id), n = c.lanes.length;
             const top = (toM(x.at) - a) * PX, ht = Math.max(x.duration * PX - 2, 18);
-            return `<button class="ev ${x.status} ${st.paid.has(x.id) ? 'paid' : st.tk.has(x.id) ? 'tkopen' : ''}" data-ev="${x.id}" style="top:${top}px;height:${ht}px;left:calc(${li / n * 100}% + 2px);width:calc(${100 / n}% - 4px)">
+            const [si, sn] = sub_(x, evs), w = 100 / n / sn, lf = li / n * 100 + si * w;
+            return `<button class="ev ${x.status} ${st.paid.has(x.id) ? 'paid' : st.tk.has(x.id) ? 'tkopen' : ''}" data-ev="${x.id}" style="top:${top}px;height:${ht}px;left:calc(${lf}% + 2px);width:calc(${w}% - 4px)">
               <b>${esc(hm(x.at))}</b> ${esc(x.customer_name)}${dbOf(x.phone)}<small>${esc(x.service_name)}${n > 1 ? ' · ' + esc(name(x.staff_id)) : ''}${x.status === 'pending' ? ' · onay bekliyor' : ''}${x.status === 'noshow' ? ' · gelmedi' : ''}${st.paid.has(x.id) ? ' · tamamlandı ✓' : st.tk.has(x.id) ? ' · adisyon açık' : ''}${x.status !== 'noshow' && nsOf(x.phone) ? ` · ⚠ ${nsOf(x.phone)} kez gelmedi` : ''}</small></button>`;
           }).join('') + st.walk.filter(x => x.day === k && c.lanes.some(l => l.id === x.staff_id)).map(x => {
             const li = c.lanes.findIndex(l => l.id === x.staff_id), n = c.lanes.length;
@@ -114,6 +115,13 @@ export function calendar(host, opt) {
       }).join('');
   }
 
+  // Aynı berberin üst üste binen randevuları (bekleme süresinde yazılan) için alt sütun: [sıra, adet]
+  function sub_(x, evs) {
+    const s0 = toM(x.at), e0 = s0 + x.duration;
+    const ov = evs.filter(y => y.staff_id === x.staff_id && y.status !== 'cancelled' && toM(y.at) < e0 && s0 < toM(y.at) + y.duration)
+      .sort((p, q) => toM(p.at) - toM(q.at) || (p.id < q.id ? -1 : 1));
+    return ov.length < 2 ? [0, 1] : [ov.indexOf(x), ov.length];
+  }
   const dbOf = ph => { const k = phoneKey(ph); return k && st.debt?.has(k) ? debtTag(st.debt.get(k), tl) : ''; };
   const nsOf = ph => st.ns.get(phoneKey(ph)) || 0;
   const nsText = n => n ? `⚠ Bu müşteri daha önce ${n} kez randevusuna gelmedi.` : '';
@@ -245,6 +253,7 @@ export function calendar(host, opt) {
     }
     if (t.closest('#cToday')) { st.cur = new Date(); st.cur.setHours(0, 0, 0, 0); return reload(); }
     if (t.closest('#aX')) { $('cForm').innerHTML = ''; st.edit = null; return; }
+    if (t.closest('#aForce')) { st.force = true; return $('apF')?.requestSubmit(); }
     if (t.closest('[data-walk]')) return;
     if (t.closest('#cBlk')) return blockForm();
     const bk = t.closest('[data-blk]');
@@ -331,8 +340,9 @@ export function calendar(host, opt) {
     const p = {
       p_id: x ? x.id : null, p_name: $('aN').value.trim(), p_phone: $('aP').value.trim(), p_service: $('aS').value,
       p_staff: opt.myStaff || $('aB').value, p_day: $('aD').value, p_at: $('aT').value, p_consent: $('aC').checked,
-      p_extra: st.ex || [],
+      p_extra: st.ex || [], p_force: !!st.force,
     };
+    st.force = false;
     if (p.p_phone && p.p_phone.replace(/\D/g, '').length < 10) { $('aErr').textContent = 'Telefon numarası eksik görünüyor (boş da bırakabilirsiniz).'; return; }
     try {
       const newId = await must(sb.rpc('save_appointment', p));
@@ -343,7 +353,13 @@ export function calendar(host, opt) {
       $('cForm').innerHTML = ''; st.edit = null;
       st.cur = pd(p.p_day);
       await opt.changed();
-    } catch (err) { $('aErr').textContent = errText(err); return; }
+    } catch (err) {
+      const m = errText(err);
+      if (/başka randevusu var/.test(m)) {
+        $('aErr').innerHTML = `${esc(m)}.<br>İşlemin bekleme süresinde (boya, perma, keratin…) bu müşteriyi alacaksanız ekleyebilirsiniz; takvimde yan yana görünür. <button type="button" class="btn sm" id="aForce">Yine de ekle</button>`;
+      } else $('aErr').textContent = m;
+      return;
+    }
     reload();
   });
 
