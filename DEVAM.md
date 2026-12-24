@@ -145,3 +145,9 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - `staff_pay_settings.partner`: Kenan ve Gökhan salon ortağı (kasa bir). `week_pay` artık `partner` döner; ortakta hakediş/ödenecek null, ödeme kartında "Ortak" etiketi, Ödendi düğmesi yok.
 - Şadet: `share_pct = 60`, sabit ücret yok. Hakediş = hizmet cirosu × %60 (ürün satışı ve tahsil edilmemiş borç dahil değil) − haftanın avansı.
 - Ücret ayarı içinde "Salon ortağı" kutusu ile değiştirilebilir.
+
+## Havale hesapları (24 Ara 2026)
+- `settings.havale_acct` jsonb: çalışan staff_id → havalenin yattığı hesabın sahibi staff_id. Canlı: Kenan→Kenan, Gökhan→Gökhan, Şadet→Gökhan.
+- Ayarlar → "🏦 Havale hesapları" (`data-hv` select, Kaydet ile).
+- Ödeme şekline göre tablosunun altında "Havale hangi hesaba yattı" kutusu (`hvAcct`; Bugün, Haftalık, Ciro raporu). Haftalık WhatsApp raporunda "Havale: Kenan hesabı X, Gökhan hesabı Y" satırı (`hvSplit`).
+- Not: havale ile verilen avans/gider hangi hesaptan çıktığı takip edilmiyor.

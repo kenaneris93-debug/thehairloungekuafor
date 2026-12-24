@@ -2700,3 +2700,6 @@ begin
 end $$;
 revoke execute on function public.week_pay(date) from public, anon;
 grant execute on function public.week_pay(date) to authenticated;
+
+-- HAVALE HESAPLARI: çalışanın adisyonundaki havale kimin banka hesabına yatıyor (staff_id → hesap sahibi staff_id)
+alter table public.settings add column if not exists havale_acct jsonb not null default '{}';
