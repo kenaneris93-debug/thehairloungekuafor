@@ -178,3 +178,5 @@ textarea{width:100%;font:16px/1.4 Jost,sans-serif;padding:10px 12px;border-radiu
 textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .hva{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:var(--soft,#f3efe7)}.hva .prow{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:6px 0}
 .hvs{display:grid;grid-template-columns:90px 1fr;gap:10px;align-items:center;margin:0 0 8px}.hvs select{margin:0}
+.fxd{margin:0 0 12px}.fxd .prow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0}.fxd .fxa{width:90px;margin:0;text-align:right}
+.fxr{margin:0 0 10px}.fxr .fxw{grid-column:1/-1}

@@ -50,7 +50,7 @@ const shared = () => { const sh = { ns: must(sb.rpc('noshow_counts')), debt: mus
 async function load(sh = shared()) {
   const today = ds(new Date());
   const mid = new Date(); mid.setHours(0, 0, 0, 0);
-  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay, dkAdv, prods, prep, wex, lo] = await Promise.all([
+  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay, dkAdv, prods, prep, wex, lo, fxe] = await Promise.all([
     must(sb.from('settings').select('*').eq('id', 1).single()),
     must(sb.from('services').select('*').eq('active', true).order('sort')),
     must(sb.from('staff').select('*').order('sort')),
@@ -79,8 +79,11 @@ async function load(sh = shared()) {
     // Haftalık gider özeti için kalemler (açıklamalarıyla)
     must(sb.from('expenses').select('id,day,amount,category,note,pay').gte('day', wk).lte('day', addD(wk, 6)).order('day').order('created_at')).catch(() => []),
     loyOpen(),
+    // Sabit giderler için: görülen günün ayı/haftasından bugüne kadar yazılan giderler
+    (() => { const v = exDay || today, f = [v.slice(0, 8) + '01', monday(pd(v))].sort()[0];
+      return must(sb.from('expenses').select('id,day,amount,category,note,fixed_id').gte('day', f).lte('day', today)).catch(() => []); })(),
   ]);
-  D.products = prods.filter(x => x.active); D.prep = prep; D.wex = wex; D.lo = lo;
+  D.products = prods.filter(x => x.active); D.prep = prep; D.wex = wex; D.lo = lo; D.fxe = fxe;
   D.daily = daily; D.wpay = wpay; D.dkAdv = dkAdv;
   D.adv = adv;
   D.cats = catRows.map(x => x.name);
@@ -480,12 +483,36 @@ function renderPay() {
 }
 
 // Seçilen günün giderleri; her satır düzeltilebilir veya silinebilir
+// SABİT GİDERLER: Ayarlar'da tanımlanır (settings.fixed_exp), Giderler'de o gün yazılmayanlar tek tuşla yazılır
+const FX = () => D.settings?.fixed_exp || [];
+const isoD = d => (pd(d).getDay() + 6) % 7 + 1;
+const GUN = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
+const fxLow = t => (t || '').toLocaleLowerCase('tr-TR');
+function fxDone(f, day) {
+  const [a, b] = f.freq === 'gun' ? [day, day] : f.freq === 'hafta' ? [monday(pd(day)), addD(monday(pd(day)), 6)] : [day.slice(0, 8) + '01', day.slice(0, 8) + '31'];
+  return (D.fxe || []).some(e => e.day >= a && e.day <= b && (e.fixed_id ? e.fixed_id === f.id : fxLow(e.note).includes(fxLow(f.name))));
+}
+function fxDue(day) {
+  return FX().filter(f => f.amount > 0 && (f.freq === 'gun' ? (f.days || []).includes(isoD(day)) : f.freq === 'hafta' ? isoD(day) >= (f.dow || 6) : +day.slice(8) >= (f.dom || 1)))
+    .map(f => ({ f, done: fxDone(f, day) }));
+}
+const fxWhen = f => f.freq === 'gun' ? `her gün (${GUN.filter((g, i) => (f.days || []).includes(i + 1)).join(', ')})` : f.freq === 'hafta' ? `her hafta ${['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'][(f.dow || 6) - 1]}` : `her ayın ${f.dom || 1}'i`;
+function renderFxDue(day) {
+  const L = fxDue(day), todo = L.filter(x => !x.done), closed = day === D.today ? !!D.closing : false;
+  if (!L.length) { $('fxDue').innerHTML = ''; return; }
+  $('fxDue').innerHTML = `<div class="tk fxd"><b>📌 Sabit giderler · ${day === D.today ? 'bugün' : esc(kisaT(day))}</b>` +
+    L.map(({ f, done }) => done ? `<div class="prow"><span>${esc(f.name)}</span><span class="note">✓ yazıldı</span></div>`
+      : `<label class="prow chk"><span><input type="checkbox" data-fxon="${f.id}" checked> ${esc(f.name)} <small class="note">${f.pay}${f.freq !== 'gun' ? ' · ' + esc(fxWhen(f)) : ''}</small></span><input class="fxa" data-fxa="${f.id}" inputmode="numeric" value="${f.amount}" aria-label="${esc(f.name)} tutarı"></label>`).join('') +
+    (todo.length && !closed ? `<button class="btn sm" type="button" data-fxwrite="${day}" style="margin-top:8px">Seçilenleri gidere yaz</button><p class="note" style="margin:6px 0 0">Gelmeyen olduysa işaretini kaldırın.</p>` : '') + '</div>';
+}
+
 function renderExList() {
   const day = exDay || D.today, E = D.expenses;
   $('exH').textContent = day === D.today ? 'Bugünün giderleri' : `${kisaT(day)} giderleri`;
   if (document.activeElement !== $('exLD')) { $('exLD').value = day; $('exLD').max = D.today; }
   document.querySelector('[data-exd="1"]').disabled = day >= D.today;
   $('exCats').innerHTML = (D.cats || []).map(c => `<option value="${esc(c)}">`).join('');
+  renderFxDue(day);
   if (edEx && !E.some(e => e.id === edEx)) edEx = null;
   $('exList').innerHTML = E.length ? '<div class="scroll"><table>' + E.map(e => e.id === edEx
     ? `<tr><td colspan="4"><div class="tk" style="margin:0"><div class="grid2" style="gap:0 12px">
@@ -538,6 +565,37 @@ function cdRanges(L) {
   for (const d of [...new Set(L)].sort()) { const last = out[out.length - 1]; if (last && addD(last[1], 1) === d) last[1] = d; else out.push([d, d]); }
   return out;
 }
+const fxBox = () => `<div class="box" style="margin-top:24px" id="fxSet"><h3>📌 Sabit giderler</h3>
+    <p class="note" style="margin:0 0 10px">Çırak yemeği, haftalık, kira gibi her seferinde aynı olan giderler. Otomatik yazılmaz: ödeme günü Ciro → Giderler'de "Seçilenleri gidere yaz" kutusunda çıkar, tek tuşla yazarsınız.</p>
+    ${FX().map((f, i) => fxRow(f, i)).join('')}
+    <div class="btns" style="margin-top:8px"><button class="btn ghost sm" type="button" style="color:var(--ink)" data-fxadd>+ Sabit gider ekle</button><button class="btn sm" type="button" data-fxsave>Sabit giderleri kaydet</button></div>
+    <p class="note" id="fxMsg" style="margin:6px 0 0"></p>
+  </div>`;
+function fxRow(f, i) {
+  const o = (v, l, c) => `<option value="${v}" ${c ? 'selected' : ''}>${l}</option>`;
+  return `<div class="tk fxr" data-fxi="${i}" data-fxid="${esc(f.id)}">
+    <div class="grid2" style="gap:0 12px"><div><label>Ad</label><input data-f="name" maxlength="60" value="${esc(f.name || '')}" placeholder="Örn. Kadir yemek"></div>
+    <div><label>Tutar (₺)</label><input data-f="amount" inputmode="numeric" value="${f.amount || ''}"></div>
+    <div><label>Sıklık</label><select data-f="freq">${o('gun', 'Günlük', f.freq === 'gun')}${o('hafta', 'Haftalık', f.freq === 'hafta')}${o('ay', 'Aylık', f.freq === 'ay')}</select></div>
+    <div><label>Ödeme</label><select data-f="pay">${['Nakit', 'Kart', 'Havale'].map(p => o(p, p, (f.pay || 'Nakit') === p)).join('')}</select></div>
+    <div><label>Kategori</label><select data-f="cat">${[...new Set([...(D.cats || []), f.cat].filter(Boolean))].map(c => o(esc(c), esc(c), c === f.cat)).join('')}</select></div>
+    <div class="fxw"><label>${f.freq === 'gun' ? 'Geldiği günler' : f.freq === 'hafta' ? 'Ödeme günü' : 'Ayın kaçı'}</label>${f.freq === 'gun'
+      ? `<div class="chips">${GUN.map((g, k) => `<label class="chk lyv"><input type="checkbox" data-fd="${k + 1}" ${(f.days || []).includes(k + 1) ? 'checked' : ''}><span>${g}</span></label>`).join('')}</div>`
+      : f.freq === 'hafta' ? `<select data-f="dow">${['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'].map((g, k) => o(k + 1, g, (f.dow || 6) === k + 1)).join('')}</select>`
+      : `<input data-f="dom" type="number" min="1" max="28" value="${f.dom || 1}">`}</div></div>
+    <button class="linkdel" type="button" data-fxdel="${i}">Bu sabit gideri sil</button></div>`;
+}
+// Ayarlardaki sabit gider formlarını okur
+function fxRead() {
+  return [...document.querySelectorAll('#fxSet .fxr')].map(r => {
+    const g = k => r.querySelector(`[data-f="${k}"]`)?.value, freq = g('freq');
+    const prev = FX().find(x => x.id === r.dataset.fxid) || {};
+    return { id: r.dataset.fxid, name: (g('name') || '').trim(), amount: num(g('amount') || ''), freq, pay: g('pay'), cat: g('cat'),
+      days: r.querySelector('[data-fd]') ? [...r.querySelectorAll('[data-fd]:checked')].map(x => +x.dataset.fd) : prev.days || [1, 2, 3, 4, 5, 6],
+      dow: +(g('dow') || prev.dow || 6), dom: Math.min(28, Math.max(1, +(g('dom') || prev.dom || 1))) };
+  });
+}
+
 function renderSettings() {
   const sl = D.settings;
   const dayOpt = v => `<option value="-1" ${+v === -1 ? 'selected' : ''}>Yok</option>` + DAYS.map((d, i) => `<option value="${i}" ${+v === i ? 'selected' : ''}>${d}</option>`).join('');
@@ -585,6 +643,7 @@ function renderSettings() {
     <label style="margin-top:12px">Sayılan hizmetler</label>
     <div class="chips">${D.services.map(v => `<label class="chk lyv"><input type="checkbox" data-sv="${v.id}:loyalty" ${v.loyalty ? 'checked' : ''}><span>${esc(v.name)}</span></label>`).join('')}</div>
   </div>
+  ${fxBox()}
   <div class="box" style="margin-top:24px"><h3>🏦 Havale hesapları</h3>
     <p class="note" style="margin:0 0 10px">Her çalışanın adisyonundaki havale kimin banka hesabına yatıyor? Ciro raporlarında havale toplamı hesaplara göre ayrılır.</p>
     ${D.staff.filter(x => x.active).map(x => `<div class="hvs"><span>${esc(ilk(x.name))}</span><select data-hv="${x.id}" aria-label="${esc(ilk(x.name))} havalesi kimin hesabına" ><option value="">Seçin</option>${D.staff.filter(y => y.active).map(y => `<option value="${y.id}" ${HV()[x.id] === y.id ? 'selected' : ''}>${esc(ilk(y.name))} hesabı</option>`).join('')}</select></div>`).join('')}
@@ -662,6 +721,12 @@ function discardAll() { dirty.clear(); showSaveBar(); say(''); renderSettings();
 addEventListener('beforeunload', e => { if (dirty.size) { e.preventDefault(); e.returnValue = ''; } });
 
 function bind() {
+  // Sabit gider sıklığı değişince o satırın gün alanı yeniden çizilir (kaydetmek için düğme gerekir)
+  document.addEventListener('change', e => {
+    if (!e.target.matches('#fxSet [data-f="freq"]')) return;
+    const L = fxRead(), i = +e.target.closest('.fxr').dataset.fxi; D.settings.fixed_exp = L;
+    e.target.closest('.fxr').outerHTML = fxRow(L[i], i); $('fxMsg').textContent = 'Kaydetmek için "Sabit giderleri kaydet"e basın.';
+  });
   $('refresh').onclick = refresh;
   $('bkBtn').onclick = doBackup;
   $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return;
@@ -757,8 +822,32 @@ function bind() {
     }
     const wkb = e.target.closest('[data-wk]');
     if (wkb) { wk = addD(wk, 7 * +wkb.dataset.wk); if (wk > monday(new Date())) wk = monday(new Date()); await refresh(); return; }
+    if (e.target.closest('[data-fxadd]')) {
+      const L = fxRead(); L.push({ id: 'f' + Date.now().toString(36), name: '', amount: 0, freq: 'ay', pay: 'Nakit', cat: (D.cats || []).includes('Kira') ? 'Kira' : (D.cats || [])[0], dom: 1 });
+      D.settings.fixed_exp = L; $('fxSet').outerHTML = fxBox(); document.querySelector('#fxSet .fxr:last-of-type [data-f="name"]')?.focus(); return;
+    }
+    const fdel = e.target.closest('[data-fxdel]');
+    if (fdel) { const L = fxRead(); L.splice(+fdel.dataset.fxdel, 1); D.settings.fixed_exp = L; $('fxSet').outerHTML = fxBox(); $('fxMsg').textContent = 'Silindi. Kalıcı olması için "Sabit giderleri kaydet"e basın.'; return; }
+    if (e.target.closest('[data-fxsave]')) {
+      const L = fxRead();
+      if (L.some(f => !f.name || !(f.amount > 0))) { $('fxMsg').textContent = 'Her sabit giderin adı ve tutarı olmalı.'; $('fxMsg').className = 'err'; return; }
+      try { await must(sb.from('settings').update({ fixed_exp: L }).eq('id', 1)); D.settings.fixed_exp = L; $('fxSet').outerHTML = fxBox(); $('fxMsg').className = 'note'; $('fxMsg').textContent = '✓ Sabit giderler kaydedildi.'; }
+      catch (err) { $('fxMsg').className = 'err'; $('fxMsg').textContent = 'Kaydedilemedi: ' + errText(err); }
+      return;
+    }
+    const fw = e.target.closest('[data-fxwrite]');
+    if (fw) {
+      const day = fw.dataset.fxwrite, rows = FX().filter(f => document.querySelector(`[data-fxon="${f.id}"]`)?.checked)
+        .map(f => ({ amount: num(document.querySelector(`[data-fxa="${f.id}"]`).value), category: f.cat || 'Diğer', note: f.name, pay: f.pay || 'Nakit', day, fixed_id: f.id })).filter(x => x.amount > 0);
+      if (!rows.length) return;
+      fw.disabled = true;
+      try { await must(sb.from('expenses').insert(rows)); flash = { title: `${rows.length} sabit gider yazıldı.`, note: rows.map(x => `${x.note} ${tl(x.amount)}`).join(' · ') }; }
+      catch (err) { flash = { title: 'Sabit gider yazılamadı', note: errText(err), err: true }; }
+      await refresh(); return;
+    }
     if (e.target.closest('[data-closeday]')) {
-      const r = D.dayRep;
+      const r = D.dayRep, fxl = fxDue(D.today).filter(x => !x.done);
+      if (fxl.length && !window.confirm(`Bugün yazılmamış sabit gider var:\n${fxl.map(x => `• ${x.f.name} ${tl(x.f.amount)}`).join('\n')}\n\nYine de günü kapatmak istiyor musunuz? (Vazgeç deyip Giderler'den yazabilirsiniz.)`)) return;
       if (!window.confirm(`Bugünü kapatıyorsunuz.\n\nCiro: ${tl(r.total)} (nakit ${tl(r.cash)}, kart ${tl(r.card)}${r.havale ? `, havale ${tl(r.havale)}` : ''})\nGider: ${tl(r.exp_total)}\nKasada olması gereken nakit: ${tl(dayCash(r))}${r.adv_total ? `\n(Bugünkü avans ${tl(r.adv_total)} haftalık hesaptan düşer.)` : ''}\n\nKapatınca bugüne adisyon ve gider eklenemez. Devam edilsin mi?`)) return;
       try { await must(sb.rpc('close_day', {})); flash = { title: 'Gün kapatıldı.', note: `Ciro ${tl(r.total)} · Gider ${tl(r.exp_total)} · Kasada olması gereken nakit ${tl(dayCash(r))}` }; }
       catch (err) { flash = { title: 'Gün kapatılamadı', note: errText(err), err: true }; }

@@ -2703,3 +2703,8 @@ grant execute on function public.week_pay(date) to authenticated;
 
 -- HAVALE HESAPLARI: çalışanın adisyonundaki havale kimin banka hesabına yatıyor (staff_id → hesap sahibi staff_id)
 alter table public.settings add column if not exists havale_acct jsonb not null default '{}';
+
+-- SABİT GİDERLER: Ayarlar'da tanım (settings.fixed_exp: [{id,name,amount,freq gun|hafta|ay,days[],dow,dom,pay,cat}]),
+-- Giderler'den tek tuşla yazılır; yazılan gider fixed_id ile işaretlenir (o gün/hafta/ay yazıldı mı?).
+alter table public.settings add column if not exists fixed_exp jsonb not null default '[]';
+alter table public.expenses add column if not exists fixed_id text check (fixed_id is null or length(fixed_id) <= 40);

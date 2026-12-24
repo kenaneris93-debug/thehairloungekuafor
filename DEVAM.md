@@ -151,3 +151,10 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Ayarlar → "🏦 Havale hesapları" (`data-hv` select, Kaydet ile).
 - Ödeme şekline göre tablosunun altında "Havale hangi hesaba yattı" kutusu (`hvAcct`; Bugün, Haftalık, Ciro raporu). Haftalık WhatsApp raporunda "Havale: Kenan hesabı X, Gökhan hesabı Y" satırı (`hvSplit`).
 - Not: havale ile verilen avans/gider hangi hesaptan çıktığı takip edilmiyor.
+
+## Sabit giderler (24 Ara 2026)
+- `settings.fixed_exp` jsonb dizi: {id,name,amount,freq gun|hafta|ay,days[isodow],dow,dom,pay,cat}. `expenses.fixed_id` yazılan sabit gideri işaretler.
+- Canlı: Kadir yemek 150 (Pt,Sa,Ça,Cu,Ct — Perşembe okul), Devran yemek 150 (Pt,Ça,Pe,Cu,Ct — Salı okul), Kadir/Devran haftalık 1000 (Cumartesi, Nakit, Maaş ve prim). Kira henüz girilmedi.
+- Ciro → Giderler: `#fxDue` kutusu o günün yazılmamış sabitlerini gösterir (işaret + tutar düzeltilebilir) → "Seçilenleri gidere yaz". Haftalık ödeme gününden, aylık ayın gününden itibaren yazılana kadar görünür. fixed_id'siz eski kayıtlar açıklama adı içeriyorsa yazılmış sayılır.
+- Gün kapatırken yazılmamış sabit gider varsa uyarı.
+- Ayarlar → 📌 Sabit giderler: ekle/sil/düzenle, ayrı "Sabit giderleri kaydet" düğmesi (genel Kaydet çubuğuna bağlı değil).
