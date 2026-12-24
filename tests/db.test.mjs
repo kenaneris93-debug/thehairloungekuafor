@@ -762,6 +762,17 @@ console.log('\nSadakat (5. gelişte hediye)');
   ok(!!g.rows[0].id, 'Çalışan kendi takvimine yine de ekleyebilir');
   ok(!!(await fails_('authenticated', MERT, `select save_appointment(null,'X Y','',$1,$2,$3,'22:30',false,'{}',true)`, [svc, emre, d])), 'Yine de ekle başka berberin takvimine yazdırmaz');
 }
+
+// Ortak: hakediş hesabı yok
+{
+  await as('authenticated', ADMIN, `insert into staff_pay_settings(staff_id, share_pct, partner) values ($1, 60, true) on conflict (staff_id) do update set share_pct = 60, partner = true`, [mert]);
+  const r = (await as('authenticated', ADMIN, `select * from week_pay(current_date) where staff_id = $1`, [mert])).rows[0];
+  ok(r && r.partner === true && r.earned === null && r.payable === null, 'Ortakta hakediş ve ödenecek hesaplanmaz');
+  await as('authenticated', ADMIN, `update staff_pay_settings set partner = false where staff_id = $1`, [mert]);
+  const r2 = (await as('authenticated', ADMIN, `select * from week_pay(current_date) where staff_id = $1`, [mert])).rows[0];
+  ok(r2.earned === (r2.weekly_wage || 0) + Math.round(r2.ciro * 0.6), 'Ciro payı %60 hesaplanır ' + JSON.stringify(r2));
+  ok(!!(await fails_('authenticated', MERT, `select * from week_pay(current_date)`, [])), 'Çalışan haftalık ödeme tablosunu göremez');
+}
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

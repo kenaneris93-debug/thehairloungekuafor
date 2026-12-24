@@ -140,3 +140,8 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Yönetim → Avans: aylık yerine **haftalık** (Pazartesi–Pazar, `avWk`), varsayılan bu hafta, ‹ › ile eski haftalar. Avans eklenince o tarihin haftasına geçer.
 - Çalışan paneli: "Bu hafta avansım" + "Geçen hafta" kutusu, liste bu haftayı gösterir.
 - Haftalık çalışan ödemesi zaten aynı haftanın avansını düşüyordu; artık iki ekran aynı haftayı gösteriyor.
+
+## Ortaklar ve Şadet %60 (24 Ara 2026)
+- `staff_pay_settings.partner`: Kenan ve Gökhan salon ortağı (kasa bir). `week_pay` artık `partner` döner; ortakta hakediş/ödenecek null, ödeme kartında "Ortak" etiketi, Ödendi düğmesi yok.
+- Şadet: `share_pct = 60`, sabit ücret yok. Hakediş = hizmet cirosu × %60 (ürün satışı ve tahsil edilmemiş borç dahil değil) − haftanın avansı.
+- Ücret ayarı içinde "Salon ortağı" kutusu ile değiştirilebilir.

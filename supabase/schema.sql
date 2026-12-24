@@ -2671,3 +2671,32 @@ begin
 end $$;
 revoke execute on function public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean, uuid[], boolean) from public, anon;
 grant execute on function public.save_appointment(uuid, text, text, uuid, uuid, date, time, boolean, uuid[], boolean) to authenticated;
+
+-- ORTAK: salon ortakları (maaş/hakediş hesabı yok, ödeme kartında "Ortak" görünür)
+alter table public.staff_pay_settings add column if not exists partner boolean not null default false;
+drop function if exists public.week_pay(date);
+create function public.week_pay(p_monday date)
+returns table(staff_id uuid, name text, ciro int, adv int, weekly_wage int, share_pct numeric, earned int, payable int,
+              paid_id uuid, paid_amount int, paid_pay text, paid_at timestamptz, partner boolean)
+language plpgsql stable security definer set search_path = public as $$
+declare m date := date_trunc('week', p_monday)::date;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    with c as (select v.staff_id s, sum(v.amount - v.urun) filter (where v.kind <> 'borc') tot from private.revenue_events(m, m + 6) v group by v.staff_id),
+         a as (select x.staff_id s, sum(x.amount) tot from advances x where x.day between m and m + 6 group by x.staff_id)
+    select st.id, st.name, coalesce(c.tot, 0)::int, coalesce(a.tot, 0)::int, ps.weekly_wage, ps.share_pct,
+      case when coalesce(ps.partner, false) or (ps.weekly_wage is null and ps.share_pct is null) then null
+           else (coalesce(ps.weekly_wage, 0) + round(coalesce(c.tot, 0) * coalesce(ps.share_pct, 0) / 100))::int end,
+      case when coalesce(ps.partner, false) or (ps.weekly_wage is null and ps.share_pct is null) then null
+           else (coalesce(ps.weekly_wage, 0) + round(coalesce(c.tot, 0) * coalesce(ps.share_pct, 0) / 100) - coalesce(a.tot, 0))::int end,
+      p.id, p.amount, p.pay, p.created_at, coalesce(ps.partner, false)
+    from staff st
+    left join c on c.s = st.id left join a on a.s = st.id
+    left join staff_pay_settings ps on ps.staff_id = st.id
+    left join staff_payments p on p.staff_id = st.id and p.week = m
+    where st.active or c.tot > 0 or a.tot > 0 or p.id is not null
+    order by st.sort, st.name;
+end $$;
+revoke execute on function public.week_pay(date) from public, anon;
+grant execute on function public.week_pay(date) to authenticated;

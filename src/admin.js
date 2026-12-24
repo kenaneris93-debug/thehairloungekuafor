@@ -441,6 +441,14 @@ function renderPay() {
   const kur = r => r.weekly_wage == null && r.share_pct == null ? '' : [r.weekly_wage ? `haftalık ${tl(r.weekly_wage)}` : '', r.share_pct ? `ciro × %${+r.share_pct}` : ''].filter(Boolean).join(' + ');
   $('payBox').innerHTML = head + (W.length ? W.map(r => {
     const due = r.payable == null ? '' : Math.max(0, r.payable);
+    const pf = `<label class="chk" style="margin-top:8px"><input type="checkbox" id="po-${r.staff_id}" ${r.partner ? 'checked' : ''}> Salon ortağı (maaş / hakediş hesabı yok)</label>`;
+    if (r.partner && !r.paid_id) return `<div class="tk pay"><header><b>${esc(ilk(r.name))}</b><span class="tag">Ortak</span></header>
+    <div class="prow"><span>Haftalık ciro</span><b>${tl(r.ciro)}</b></div>
+    ${r.adv ? `<div class="prow"><span>Bu hafta aldığı avans</span><b class="down">${tl(r.adv)}</b></div>` : ''}
+    <p class="note" style="margin:8px 0 0">Ortak: maaş ödemesi yazılmaz, cirosu kasaya kalır.</p>
+    <details class="pset"><summary>Ücret ayarı: ortak</summary>${pf}
+      <input type="hidden" id="pw-${r.staff_id}" value=""><input type="hidden" id="pp-${r.staff_id}" value="">
+      <button class="btn sm" data-pset="${r.staff_id}" style="margin-top:8px">Ayarı kaydet</button></details></div>`;
     return `<div class="tk pay"><header><b>${esc(ilk(r.name))}</b>${r.paid_id ? '<span class="tag">Ödendi ✓</span>' : ''}</header>
     <div class="prow"><span>Haftalık ciro</span><b>${tl(r.ciro)}</b></div>
     ${r.earned != null ? `<div class="prow"><span>Hakediş <small>(${esc(kur(r))})</small></span><b>${tl(r.earned)}</b></div>` : ''}
@@ -452,6 +460,7 @@ function renderPay() {
     <details class="pset"><summary>Ücret ayarı${kur(r) ? ': ' + esc(kur(r)) : ' (girilmedi)'}</summary>
       <div class="grid2" style="gap:0 12px"><div><label for="pw-${r.staff_id}">Haftalık sabit ücret (₺)</label><input id="pw-${r.staff_id}" inputmode="numeric" value="${r.weekly_wage ?? ''}" placeholder="Yoksa boş bırakın" autocomplete="off"></div>
       <div><label for="pp-${r.staff_id}">Ciro payı (%)</label><input id="pp-${r.staff_id}" inputmode="decimal" value="${r.share_pct == null ? '' : +r.share_pct}" placeholder="Örn. 40" autocomplete="off"></div></div>
+      ${pf}
       <button class="btn sm" data-pset="${r.staff_id}" style="margin-top:8px">Ayarı kaydet</button>
       <p class="note" style="margin:6px 0 0">İkisi de boşsa ödenecek tutarı her hafta elle yazarsınız. Hakediş = sabit ücret + ciro × pay. Avans otomatik düşülür.</p></details>
     </div>`;
@@ -723,7 +732,7 @@ function bind() {
       const id = ps.dataset.pset, w = $('pw-' + id).value.trim(), p = $('pp-' + id).value.trim().replace(',', '.');
       const pct = p === '' ? null : Number(p);
       if (pct !== null && !(pct >= 0 && pct <= 100)) { flash = { title: 'Ciro payı 0 ile 100 arasında olmalı.', err: true }; render(); return; }
-      try { await must(sb.from('staff_pay_settings').upsert({ staff_id: id, weekly_wage: w === '' ? null : num(w), share_pct: pct, updated_at: new Date().toISOString() })); flash = { title: 'Ücret ayarı kaydedildi.' }; }
+      try { await must(sb.from('staff_pay_settings').upsert({ staff_id: id, weekly_wage: w === '' ? null : num(w), share_pct: pct, partner: !!$('po-' + id)?.checked, updated_at: new Date().toISOString() })); flash = { title: 'Ücret ayarı kaydedildi.' }; }
       catch (err) { flash = { title: 'Ayar kaydedilemedi', note: errText(err), err: true }; }
       await refresh(); return;
     }
