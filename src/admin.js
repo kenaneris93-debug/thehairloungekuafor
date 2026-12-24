@@ -88,7 +88,7 @@ async function load(sh = shared()) {
     must(sb.from('advances').select('staff_id,amount,pay').gte('day', ayM + '-01').lte('day', ayEnd(ayM))).catch(() => []),
     must(sb.from('staff_pay_settings').select('staff_id,partner')).catch(() => []),
   ]);
-  D.products = prods.filter(x => x.active); D.prep = prep; D.wex = wex; D.lo = lo; D.fxe = fxe; D.ayRep = ayRep; D.ayAdv = ayAdv; D.partners = psets.filter(x => x.partner).map(x => x.staff_id);
+  D.products = prods.filter(x => x.active); D.prep = prep; D.wex = wex; D.lo = lo; D.fxe = fxe; D.ayRep = ayRep; D.ayAdv = ayAdv; D.partners = (Array.isArray(psets) ? psets : []).filter(x => x.partner).map(x => x.staff_id);
   D.daily = daily; D.wpay = wpay; D.dkAdv = dkAdv;
   D.adv = adv;
   D.cats = catRows.map(x => x.name);
