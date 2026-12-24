@@ -168,3 +168,10 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Ayarlar alt sekmeleri (`#aySb`, `AYG`, `ayGrp()`, seçim localStorage `thl_ayg`): Salon ve saatler · Çalışanlar · Hizmet ve ürün · Para ve giderler · Sadakat · Yedek. Kutular `data-grp` ile; gizli gruptaki değişiklikler de Kaydet çubuğuyla kaydedilir.
 - Sabit gider satırları `<details>` özet (ad · tutar · sıklık · ödeme), Düzenle ile açılır.
 - Ciro alt sekmeleri: Bugün · Haftalık · Giderler · Ciro raporu (yeni, eskiden Bugün'ün altındaydı) · Günlük döküm · Kapanan adisyonlar.
+
+## Aylık özet ve ortak payı (24 Ara 2026)
+- Ciro → "Aylık özet" sekmesi (`renderAy`, `ayM`, ‹ › ay gezinme). Veri: `period_report(ay başı, min(ay sonu, bugün))`, ayın avansları, `staff_pay_settings.partner`.
+- Net kâr = ciro − gider − çalışan (ortak olmayan) avansları. Ortak payı yarı yarıya; ortağın avansı kendi payından düşer.
+- "Elinde": gelir (nakit→money_acct.cash, kart→card, havale→havale_acct) − ödediği gider/avans (nakit→cash, kart→`card_exp`, havale→`hav_exp`). Belirtilmeyen varsa devir gösterilmez, uyarı çıkar; hepsi belliyse "Ay sonu devri: X → Y tutar".
+- Uyarı: aylık sabit gider (Kira) ay içinde yazılmadıysa veya ayda hiç "Maaş ve prim" yoksa.
+- Ayarlar → Para ve giderler: "Kartla ödenen gider/avans", "Havaleyle ödenen gider/avans" seçimleri (henüz seçilmedi). moneyBox da bunları düşer.
