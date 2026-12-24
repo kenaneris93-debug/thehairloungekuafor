@@ -304,7 +304,8 @@ function weekText(w) {
     `Gider: ${tl(w.exp_total)}${w.exp_by_cat.length ? ' (' + w.exp_by_cat.map(c => `${c.category} ${tl(c.total)}`).join(', ') + ')' : ''}`,
     ...(w.adv_total ? [`Avans: ${tl(w.adv_total)} (${w.staff.filter(x => x.adv > 0).map(x => `${ilk(x.name)} ${tl(x.adv)}`).join(', ')})`] : []),
     ...(w.debt || w.debt_in || w.debt_open ? [`Borç: bu hafta yazılan ${tl(w.debt)}, tahsil edilen ${tl(w.debt_in)}, toplam açık ${tl(w.debt_open)}`] : []),
-    `Kalan: ${tl(w.net)}`, `Kasadaki nakit (nakit ciro − nakit gider − nakit avans): ${tl(w.cash_net)}`].join('\n');
+    `Kalan: ${tl(w.net)}`, `Kasadaki nakit (nakit ciro − nakit gider − nakit avans): ${tl(w.cash_net)}`,
+    ...(MA().cash || MA().card ? [`Para kimde: ${moneySplit(w.staff.map(payRow), w.cash_net).map(([o, v]) => `${o ? ilk(stName(o)) + "'da" : 'seçilmedi'} ${tl(v)}`).join(', ')}`] : [])].join('\n');
 }
 // Gider kategorileri: yönetimin listesi (Kategorileri düzenle) + "Kendim yazayım"
 function renderCats() {
@@ -340,23 +341,36 @@ function staffTbl(rows) {
     `<tr class="dk-t"><th>Salon</th><th class="n">${tl(H)}</th><th class="n">${tl(U)}</th><th class="n">${tl(H + U)}</th></tr></table></div>`;
 }
 // Çalışan başına ödeme şekli: nakit / kart / havale (borç tahsilatı tahsil edildiği şekle yazılır)
-function payTbl(rows) {
+function payTbl(rows, rep) {
   rows = rows.filter(r => r.na || r.ka || r.hv);
   if (!rows.length) return '';
   const S = k => rows.reduce((a, r) => a + r[k], 0), c = v => v ? tl(v) : '<span class="note">—</span>';
   return `<h4 style="margin:14px 0 6px">Ödeme şekline göre</h4><div class="scroll"><table class="stc pyt"><tr><th>Çalışan</th><th class="n">Nakit</th><th class="n">Kart</th><th class="n">Havale</th><th class="n">Toplam</th></tr>` +
     rows.map(r => `<tr><td><b>${esc(r.n)}</b></td><td class="n">${c(r.na)}</td><td class="n">${c(r.ka)}</td><td class="n">${c(r.hv)}</td><td class="n">${tl(r.na + r.ka + r.hv)}</td></tr>`).join('') +
-    `<tr class="dk-t"><th>Salon</th><th class="n">${tl(S('na'))}</th><th class="n">${tl(S('ka'))}</th><th class="n">${tl(S('hv'))}</th><th class="n">${tl(S('na') + S('ka') + S('hv'))}</th></tr></table></div>` + hvAcct(rows);
+    `<tr class="dk-t"><th>Salon</th><th class="n">${tl(S('na'))}</th><th class="n">${tl(S('ka'))}</th><th class="n">${tl(S('hv'))}</th><th class="n">${tl(S('na') + S('ka') + S('hv'))}</th></tr></table></div>` + moneyBox(rows, rep);
 }
 // Havale hangi hesaba yattı: Ayarlar > Havale hesapları (çalışan → hesap sahibi)
 const HV = () => D.settings?.havale_acct || {};
 const hvSplit = st => { const m = new Map(); st.filter(x => x.havale).forEach(x => { const o = HV()[x.id] || ''; m.set(o, (m.get(o) || 0) + x.havale); }); return [...m]; };
-function hvAcct(rows) {
-  const m = new Map();
-  rows.filter(r => r.hv).forEach(r => { const o = HV()[r.id] || ''; const x = m.get(o) || { v: 0, who: [] }; x.v += r.hv; x.who.push(ilk(r.n)); m.set(o, x); });
+// PARA KİMDE: nakit kimde toplanıyor, kart kimin hesabına, havale çalışana göre (Ayarlar → Para ve havale hesapları)
+const MA = () => D.settings?.money_acct || {};
+const moneySplit = (rows, cash) => { const m = new Map(), add = (o, v) => v && m.set(o, (m.get(o) || 0) + v);
+  add(MA().cash || '', cash); add(MA().card || '', rows.reduce((a, r) => a + r.ka, 0)); rows.forEach(r => add(HV()[r.id] || '', r.hv)); return [...m]; };
+function moneyBox(rows, rep) {
+  const m = new Map(), add = (o, k, v) => { if (!v) return; const x = m.get(o) || { na: 0, ka: 0, hv: 0, who: [] }; x[k] += v; m.set(o, x); };
+  const cashTot = rep ? rep.cash : rows.reduce((a, r) => a + r.na, 0);
+  add(MA().cash || '', 'na', cashTot);
+  add(MA().card || '', 'ka', rows.reduce((a, r) => a + r.ka, 0));
+  rows.filter(r => r.hv).forEach(r => { const o = HV()[r.id] || ''; add(o, 'hv', r.hv); const x = m.get(o); if (!x.who.includes(ilk(r.n))) x.who.push(ilk(r.n)); });
   if (!m.size) return '';
-  return `<div class="hva"><b>🏦 Havale hangi hesaba yattı</b>` + [...m].map(([o, x]) => `<div class="prow"><span>${o ? `${esc(ilk(stName(o)))} hesabına` : '<span class="down">Hesap seçilmedi</span>'} <small class="note">(${esc(x.who.join(', '))})</small></span><b>${tl(x.v)}</b></div>`).join('') +
-    `${m.has('') ? '<p class="note" style="margin:4px 0 0">Ayarlar → Havale hesapları bölümünden seçin.</p>' : ''}</div>`;
+  const who = o => o ? esc(ilk(stName(o))) + "'da" : '<span class="down">Seçilmedi</span>';
+  const paid = rep ? (rep.ek || 0) + (rep.eh || 0) + (rep.ak || 0) + (rep.ah || 0) : 0;
+  return `<div class="hva"><b>💼 Para kimde${rep ? ' · ' + esc(rep.lbl) : ''}</b>` + [...m].map(([o, x]) => `<div class="mny"><div class="prow"><b>${who(o)}</b><b>${tl(x.na + x.ka + x.hv)}</b></div>` +
+      (x.na ? `<div class="prow sub"><span>Nakit (kasa)${rep ? ' <small class="note">gider ve avans düşülmüş</small>' : ''}</span><span>${tl(x.na)}</span></div>` : '') +
+      (x.ka ? `<div class="prow sub"><span>Kart ödemeleri</span><span>${tl(x.ka)}</span></div>` : '') +
+      (x.hv ? `<div class="prow sub"><span>Havale <small class="note">(${esc(x.who.join(', '))})</small></span><span>${tl(x.hv)}</span></div>` : '') + '</div>').join('') +
+    (paid ? `<p class="note" style="margin:6px 0 0">Kartla / havaleyle ödenen gider ve avans (${tl(paid)}) bu tutarlardan düşülmedi.</p>` : '') +
+    (m.has('') ? '<p class="note" style="margin:4px 0 0">Ayarlar → Para ve havale hesapları bölümünden seçin.</p>' : '') + '</div>';
 }
 // period_report / week_report satırı: total = hizmet, ürün ayrı; kart ve havale ürünü de içerir
 const payRow = x => ({ id: x.id, n: ilk(x.name), ka: x.card || 0, hv: x.havale || 0, na: (x.total || 0) + (x.urun || 0) - (x.card || 0) - (x.havale || 0) });
@@ -376,7 +390,7 @@ function renderKasa() {
   $('dayBox').innerHTML = `<div class="dh"><div><h3>Bugün · ${esc(kisaT(D.today))}</h3><p class="note" style="margin:2px 0 0">${c ? `Gün kapatıldı (${esc(fmtT(c.closed_at))}). Bu güne adisyon ve gider eklenemez.` : 'Gün sonunda kasayı sayıp günü kapatın.'}</p></div>
     ${c ? `<button class="btn ghost sm" style="color:var(--ink)" data-reopen>Günü yeniden aç</button>` : `<button class="btn" data-closeday>Günü kapat</button>`}</div>
     <div class="kpis" style="margin:14px 0 0"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon${r.urun ? ` · hizmet ${tl(r.total - r.urun)} · 🛍 ürün ${tl(r.urun)}` : ''}</span></div><div class="kpi"><span>Nakit</span><b>${tl(r.cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(r.card)}</b></div>${r.havale ? `<div class="kpi"><span>Havale</span><b>${tl(r.havale)}</b><span>kasada değil</span></div>` : ''}<div class="kpi"><span>Gider</span><b>${tl(r.exp_total)}</b></div><div class="kpi hi"><span>Kasada olması gereken nakit</span><b>${tl(dayCash(r))}</b></div></div>
-    ${r.staff.some(x => x.total || x.urun) ? `<h4 style="margin:16px 0 6px">Çalışanlar · bugün</h4>${staffTbl(r.staff.filter(x => x.total || x.urun || x.tickets).map(x => ({ n: ilk(x.name), hz: x.total, ur: x.urun || 0, k: x.tickets })))}${payTbl(r.staff.map(payRow))}` : ''}
+    ${r.staff.some(x => x.total || x.urun) ? `<h4 style="margin:16px 0 6px">Çalışanlar · bugün</h4>${staffTbl(r.staff.filter(x => x.total || x.urun || x.tickets).map(x => ({ n: ilk(x.name), hz: x.total, ur: x.urun || 0, k: x.tickets })))}${payTbl(r.staff.map(payRow), { cash: dayCash(r), ek: r.exp_card || 0, eh: r.exp_havale || 0, lbl: 'bugün' })}` : ''}
     ${r.adv_total ? `<p class="note" style="margin:10px 0 0">Bugün yazılan avans: <b>${tl(r.adv_total)}</b> — günlük kasadan düşülmez, haftalık kalandan düşer.</p>` : ''}
     ${r.debt || r.debt_in ? `<p class="note" style="margin:10px 0 0">Bugün borç yazılan: <b>${tl(r.debt)}</b> (ciroda ve kasada yok) · Bugün tahsil edilen borç: <b>${tl(r.debt_in)}</b> (ciroya ve kasaya girdi)</p>` : ''}
     ${(bkLast() ?? 99) >= 7 ? `<p class="note" style="margin:10px 0 0">💾 ${bkLast() === null ? 'Henüz yedek indirilmedi.' : `Son yedek ${bkLast()} gün önce.`} Ayarlar sekmesinden <b>Yedek indir</b>.</p>` : ''}
@@ -395,7 +409,7 @@ function renderKasa() {
     ${w.debt || w.debt_in || w.debt_open ? `<p class="note">Bu hafta borç yazılan ${tl(w.debt)} · tahsil edilen ${tl(w.debt_in)} · <b class="down">toplam açık borç ${tl(w.debt_open)}</b></p>` : ''}
     <h4>Personel cirosu</h4>
     ${staffTbl(w.staff.map(x => ({ n: ilk(x.name), hz: x.total, ur: x.urun || 0, k: x.tickets })))}
-    ${payTbl(w.staff.map(payRow))}
+    ${payTbl(w.staff.map(payRow), { cash: w.cash_net, ek: w.exp_card || 0, eh: w.exp_havale || 0, ak: w.adv_card || 0, ah: w.adv_havale || 0, lbl: 'bu hafta' })}
     ${w.open_tickets && thisWk ? `<p class="warn">${w.open_tickets} açık adisyon var; kapatılınca ciroya eklenir.</p>` : ''}
     <a class="btn ghost sm" style="color:var(--ink);margin-top:8px" href="https://wa.me/?text=${encodeURIComponent(weekText(w))}" target="_blank" rel="noopener">Raporu WhatsApp'ta paylaş</a>`;
 
@@ -644,8 +658,10 @@ function renderSettings() {
     <div class="chips">${D.services.map(v => `<label class="chk lyv"><input type="checkbox" data-sv="${v.id}:loyalty" ${v.loyalty ? 'checked' : ''}><span>${esc(v.name)}</span></label>`).join('')}</div>
   </div>
   ${fxBox()}
-  <div class="box" style="margin-top:24px"><h3>🏦 Havale hesapları</h3>
-    <p class="note" style="margin:0 0 10px">Her çalışanın adisyonundaki havale kimin banka hesabına yatıyor? Ciro raporlarında havale toplamı hesaplara göre ayrılır.</p>
+  <div class="box" style="margin-top:24px"><h3>💼 Para ve havale hesapları</h3>
+    <p class="note" style="margin:0 0 10px">Para kimde toplanıyor? Raporlardaki "Para kimde" kutusu buna göre hesaplanır.</p>
+    ${[['cash', 'Nakit (kasa)'], ['card', 'Kart ödemeleri']].map(([k, l]) => `<div class="hvs"><span>${l}</span><select data-ma="${k}" aria-label="${l} kimde"><option value="">Seçin</option>${D.staff.filter(y => y.active).map(y => `<option value="${y.id}" ${MA()[k] === y.id ? 'selected' : ''}>${esc(ilk(y.name))}'da</option>`).join('')}</select></div>`).join('')}
+    <p class="note" style="margin:10px 0 6px"><b>Havale</b>: her çalışanın havalesi kimin hesabına yatıyor?</p>
     ${D.staff.filter(x => x.active).map(x => `<div class="hvs"><span>${esc(ilk(x.name))}</span><select data-hv="${x.id}" aria-label="${esc(ilk(x.name))} havalesi kimin hesabına" ><option value="">Seçin</option>${D.staff.filter(y => y.active).map(y => `<option value="${y.id}" ${HV()[x.id] === y.id ? 'selected' : ''}>${esc(ilk(y.name))} hesabı</option>`).join('')}</select></div>`).join('')}
   </div>
   <details class="box" style="margin-top:24px" ${D.products.length ? 'open' : ''}><summary><h3 style="display:inline">🛍 Ürünler ve stok</h3> <span class="note">(isteğe bağlı)</span></summary><p class="note">Gerek yok: adisyondaki <b>🛍 Ürün satışı (₺)</b> kutusuna tutarı yazmak yeterli. Buraya yalnızca stoğunu takip etmek istediğin ürünleri ekle.</p>
@@ -665,6 +681,10 @@ async function saveField(el) {
       if (g && !/^G-[A-Z0-9]{4,15}$/.test(g)) { say('Ölçüm kimliği G- ile başlamalı (örn. G-AB12CD34EF).', true); return false; }
       el.value = g; D.settings.ga_id = g; await must(sb.from('settings').update({ ga_id: g }).eq('id', 1));
     } else if (d.k) { D.settings[d.k] = v; await must(sb.from('settings').update({ [d.k]: v }).eq('id', 1)); }
+    else if (d.ma) {
+      const H = { ...MA(), [d.ma]: v || undefined };
+      await must(sb.from('settings').update({ money_acct: H }).eq('id', 1)); D.settings.money_acct = JSON.parse(JSON.stringify(H));
+    }
     else if (d.hv) {
       const H = { ...HV(), [d.hv]: v || undefined };
       await must(sb.from('settings').update({ havale_acct: H }).eq('id', 1)); D.settings.havale_acct = JSON.parse(JSON.stringify(H));
@@ -701,7 +721,7 @@ async function saveField(el) {
 // Ayarlar: değişiklikler "Kaydet"e basınca kaydedilir
 const dirty = new Set();
 function markDirty(el) {
-  if (!el.matches('[data-k],[data-h],[data-st],[data-sv],[data-pd],[data-ly],[data-hv]')) return;
+  if (!el.matches('[data-k],[data-h],[data-st],[data-sv],[data-pd],[data-ly],[data-hv],[data-ma]')) return;
   dirty.add(el); el.classList.add('dirty'); showSaveBar();
 }
 function showSaveBar() {

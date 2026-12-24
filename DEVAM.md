@@ -158,3 +158,8 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Ciro → Giderler: `#fxDue` kutusu o günün yazılmamış sabitlerini gösterir (işaret + tutar düzeltilebilir) → "Seçilenleri gidere yaz". Haftalık ödeme gününden, aylık ayın gününden itibaren yazılana kadar görünür. fixed_id'siz eski kayıtlar açıklama adı içeriyorsa yazılmış sayılır.
 - Gün kapatırken yazılmamış sabit gider varsa uyarı.
 - Ayarlar → 📌 Sabit giderler: ekle/sil/düzenle, ayrı "Sabit giderleri kaydet" düğmesi (genel Kaydet çubuğuna bağlı değil).
+
+## Para kimde (24 Ara 2026)
+- `settings.money_acct` {cash, card}: nakit (kasa) Gökhan'da, kart ödemeleri Kenan'da. Havale çalışana göre `havale_acct` (Kenan→Kenan, Gökhan/Şadet→Gökhan).
+- `moneyBox(rows, rep)` (eski hvAcct yerine) Bugün / Haftalık / Ciro raporunda "💼 Para kimde": kişi başına nakit (gün: dayCash, hafta: cash_net) + kart + havale. Kartla/havaleyle ödenen gider ve avans düşülmez, not olarak yazılır.
+- Ayarlar kutusu adı "💼 Para ve havale hesapları" (`data-ma` cash/card + `data-hv`). WhatsApp haftalık raporuna "Para kimde" satırı.

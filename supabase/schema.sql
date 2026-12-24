@@ -2708,3 +2708,6 @@ alter table public.settings add column if not exists havale_acct jsonb not null 
 -- Giderler'den tek tuşla yazılır; yazılan gider fixed_id ile işaretlenir (o gün/hafta/ay yazıldı mı?).
 alter table public.settings add column if not exists fixed_exp jsonb not null default '[]';
 alter table public.expenses add column if not exists fixed_id text check (fixed_id is null or length(fixed_id) <= 40);
+
+-- PARA KİMDE: nakit (kasa) ve kart ödemeleri hangi ortakta toplanıyor ({cash: staff_id, card: staff_id})
+alter table public.settings add column if not exists money_acct jsonb not null default '{}';
