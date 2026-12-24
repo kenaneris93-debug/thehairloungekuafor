@@ -22,7 +22,7 @@ async function load(sh = {}) {
       .eq('staff_id', me.id).eq('status', 'approved').gte('day', ds(new Date())).order('day').order('at').limit(20)),
     must(sb.from('settings').select('hours,addr').eq('id', 1).single()),
     must(sb.from('staff').select('id,name,active').order('sort')),
-    // Kendi avanslarım: bu ay ve geçen ay (RLS: çalışan yalnızca kendi kayıtlarını görür)
+    // Kendi avanslarım: bu hafta ve geçen hafta (RLS: çalışan yalnızca kendi kayıtlarını görür)
     must(sb.from('advances').select('id,day,amount,pay,note').eq('staff_id', me.id).gte('day', pm).order('day', { ascending: false })).catch(() => []),
     (sh.debt || must(sb.rpc('debt_keys'))).catch(() => []),
     // Borcu tahsil edilen adisyonlarım: tahsil edildiği gün ciroma girer
@@ -80,10 +80,11 @@ function render() {
     cl.map(t => `<tr><td style="white-space:nowrap">${esc(fmtT(t.closed_at))}</td><td>${esc(t.customer_name)}</td><td>${esc(t.ticket_items.map(i => (i.product_id ? '🛍 ' : '') + i.service_name).join(', '))}</td><td class="n">${tl(sum(t))}<br><span class="note">${t.pay === 'Borç' ? 'Borç (ciroya tahsil edilince girer)' : esc(t.pay || '')}</span></td></tr>`).join('') +
     `<tr><td colspan="3"><b>Toplam (${cl.length} adisyon)</b></td><td class="n"><b>${tl(cl.filter(t => t.pay !== 'Borç').reduce((a, t) => a + sum(t), 0))}</b>${cl.some(t => t.pay === 'Borç') ? `<br><small class="note">+ borç ${tl(cl.filter(t => t.pay === 'Borç').reduce((a, t) => a + sum(t), 0))}</small>` : ''}</td></tr></table></div>`
     : `<p class="empty">${CP.find(x => x[0] === cp)[1]} kapanan adisyonun yok.</p>`;
-  const thisM = ds(new Date()).slice(0, 7), mName = m => new Date(m + '-01T12:00').toLocaleDateString('tr-TR', { month: 'long' });
-  const cur = advs.filter(a => a.day.startsWith(thisM)), prev = advs.filter(a => !a.day.startsWith(thisM)), tot = a => a.reduce((x, y) => x + y.amount, 0);
-  $('myAdv').innerHTML = `<div class="kpis" style="margin:6px 0 10px"><div class="kpi hi"><span>${mName(thisM)} avansım</span><b>${tl(tot(cur))}</b><span>${cur.length} kayıt</span></div>${prev.length ? `<div class="kpi"><span>${mName(prev[0].day.slice(0, 7))}</span><b>${tl(tot(prev))}</b><span>${prev.length} kayıt</span></div>` : ''}</div>` +
-    (cur.length ? '<div class="scroll"><table><tr><th>Tarih</th><th>Not</th><th class="n">Tutar</th></tr>' + cur.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td>${esc(a.note || '')}</td><td class="n">${tl(a.amount)}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Bu ay avans almadın.</p>') +
+  const mon = (() => { const x = new Date(); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return ds(x); })();
+  const pmon = (() => { const x = new Date(mon + 'T12:00'); x.setDate(x.getDate() - 7); return ds(x); })();
+  const cur = advs.filter(a => a.day >= mon), prev = advs.filter(a => a.day >= pmon && a.day < mon), tot = a => a.reduce((x, y) => x + y.amount, 0);
+  $('myAdv').innerHTML = `<div class="kpis" style="margin:6px 0 10px"><div class="kpi hi"><span>Bu hafta avansım</span><b>${tl(tot(cur))}</b><span>${cur.length} kayıt</span></div>${prev.length ? `<div class="kpi"><span>Geçen hafta</span><b>${tl(tot(prev))}</b><span>${prev.length} kayıt</span></div>` : ''}</div>` +
+    (cur.length ? '<div class="scroll"><table><tr><th>Tarih</th><th>Not</th><th class="n">Tutar</th></tr>' + cur.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td>${esc(a.note || '')}</td><td class="n">${tl(a.amount)}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Bu hafta avans almadın.</p>') +
     '<p class="note" style="margin-top:8px">Yanlış yazılan bir avans varsa yönetime söyle; silme yalnızca yönetimde.</p>';
   const wkL = w => { const a = new Date(w + 'T12:00'), b = new Date(a); b.setDate(b.getDate() + 6); const f = d => d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }); return `${f(a)} – ${f(b)}`; };
   $('myPay').innerHTML = pays.length ? '<div class="scroll"><table><tr><th>Hafta</th><th>Ödenme</th><th class="n">Tutar</th></tr>' + pays.map(p => `<tr><td style="white-space:nowrap">${esc(wkL(p.week))}${p.note ? `<br><span class="note">${esc(p.note)}</span>` : ''}</td><td style="white-space:nowrap">${esc(fmtT(p.created_at))}</td><td class="n"><b>${tl(p.amount)}</b><br><span class="note">${esc(p.pay)}</span></td></tr>`).join('') + '</table></div>'

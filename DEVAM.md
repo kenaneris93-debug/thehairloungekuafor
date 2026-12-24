@@ -135,3 +135,8 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - `save_appointment(..., p_force boolean default false)`: çakışmada hata mesajı mevcut randevuyu verir ("…başka randevusu var: Ad 14:00"). Panelde (yönetim + çalışan) hata altında **Yine de ekle** düğmesi → `p_force=true` ile tekrar kaydeder. Çalışan yine yalnız kendi takvimine yazabilir.
 - Site (`request_appointment`/`slot_ok`) kısıtlı kalır; müşteri dolu saate talep oluşturamaz.
 - Takvim: aynı berberin üst üste binen randevuları yan yana alt sütunlarda çizilir (`sub_` in calendar.js).
+
+## Avans haftalık sayfa (24 Ara 2026)
+- Yönetim → Avans: aylık yerine **haftalık** (Pazartesi–Pazar, `avWk`), varsayılan bu hafta, ‹ › ile eski haftalar. Avans eklenince o tarihin haftasına geçer.
+- Çalışan paneli: "Bu hafta avansım" + "Geçen hafta" kutusu, liste bu haftayı gösterir.
+- Haftalık çalışan ödemesi zaten aynı haftanın avansını düşüyordu; artık iki ekran aynı haftayı gösteriyor.

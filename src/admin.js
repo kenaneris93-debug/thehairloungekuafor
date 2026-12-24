@@ -43,10 +43,7 @@ let dfxKey = null, dfx = null;
 // Giderler listesi: gösterilen gün (boşsa bugün) ve düzeltilen gider
 let exDay = null, edEx = null;
 // Avans: gösterilen ay (YYYY-MM)
-let avMon = ds(new Date()).slice(0, 7);
-const monEnd = m => { const [y, mo] = m.split('-').map(Number); return ds(new Date(y, mo, 0)); };
-const monShift = (m, n) => { const [y, mo] = m.split('-').map(Number); const x = new Date(y, mo - 1 + n, 1); return ds(x).slice(0, 7); };
-const monName = m => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' }); };
+let avWk = monday(new Date());
 const clash = a => D.approved.some(x => x.staff_id === a.staff_id && x.day === a.day && x.id !== a.id && toM(a.at) < toM(x.at) + x.duration && toM(x.at) < toM(a.at) + a.duration);
 
 const shared = () => { const sh = { ns: must(sb.rpc('noshow_counts')), debt: must(sb.rpc('debt_keys')) }; sh.ns.catch(() => {}); sh.debt.catch(() => {}); return sh; };
@@ -71,7 +68,7 @@ async function load(sh = shared()) {
     must(sb.from('appointments').select('*').eq('status', 'cancelled').gte('cancelled_at', mid.toISOString()).order('cancelled_at', { ascending: false })),
     must(sb.from('appointments').select('*').eq('status', 'noshow').eq('day', today).order('at')),
     sh.ns,
-    must(sb.from('advances').select('*').gte('day', avMon + '-01').lte('day', monEnd(avMon)).order('day', { ascending: false }).order('created_at', { ascending: false })),
+    must(sb.from('advances').select('*').gte('day', avWk).lte('day', addD(avWk, 6)).order('day', { ascending: false }).order('created_at', { ascending: false })),
     must(sb.from('expense_categories').select('name').order('sort').order('name')).catch(() => []),
     sh.debt,
     must(sb.rpc('daily_report', { p_from: dkRange(dkR)[0], p_to: dkRange(dkR)[1] })).catch(() => null),
@@ -488,13 +485,14 @@ function renderAdv() {
   const act = D.staff.filter(x => x.active), cur = $('avS').value;
   $('avS').innerHTML = '<option value="">Çalışan seçin</option>' + act.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
   if (!$('avD').value) { $('avD').value = D.today; $('avD').max = D.today; }
-  $('avMon').textContent = monName(avMon);
-  document.querySelector('[data-avm="1"]').disabled = avMon >= D.today.slice(0, 7);
+  const avThis = avWk === monday(new Date()), avLbl = `${kisaT(avWk)} – ${kisaT(addD(avWk, 6))}`;
+  $('avMon').textContent = avThis ? 'Bu hafta' : avLbl;
+  document.querySelector('[data-avm="1"]').disabled = avThis;
   const A = D.adv || [], tot = A.reduce((a, x) => a + x.amount, 0);
   const per = D.staff.filter(s => s.active || A.some(x => x.staff_id === s.id)).map(s => ({ n: s.name, v: A.filter(x => x.staff_id === s.id).reduce((a, x) => a + x.amount, 0), k: A.filter(x => x.staff_id === s.id).length }));
-  $('avTot').innerHTML = `<div class="kpis" style="margin:10px 0"><div class="kpi hi"><span>${esc(monName(avMon))} toplam avans</span><b>${tl(tot)}</b><span>${A.length} kayıt</span></div></div>` +
+  $('avTot').innerHTML = `<div class="kpis" style="margin:10px 0"><div class="kpi hi"><span>${esc(avLbl)} haftası avans</span><b>${tl(tot)}</b><span>${A.length} kayıt</span></div></div>` +
     per.map(p => `<div class="dbt"><div><b>${esc(ilk(p.n))}</b><br><span class="note">${p.k} avans</span></div><b>${tl(p.v)}</b></div>`).join('');
-  $('avList').innerHTML = A.length ? '<table><tr><th>Tarih</th><th>Çalışan</th><th>Not</th><th class="n">Tutar</th><th></th></tr>' + A.map(x => `<tr><td style="white-space:nowrap">${esc(kisaT(x.day))}</td><td>${esc(stName(x.staff_id))}${D.staff.some(t => t.user_id && t.user_id === x.created_by) ? '<br><span class="note">kendisi yazdı</span>' : ''}</td><td>${esc(x.note || '')}</td><td class="n">${tl(x.amount)}<br><span class="note">${x.pay}</span></td><td><button class="x" data-delav="${x.id}" aria-label="Avansı sil">✕</button></td></tr>`).join('') + `<tr><th colspan="3">Toplam</th><th class="n">${tl(tot)}</th><th></th></tr></table>` : `<p class="empty">${esc(monName(avMon))} için avans yok.</p>`;
+  $('avList').innerHTML = A.length ? '<table><tr><th>Tarih</th><th>Çalışan</th><th>Not</th><th class="n">Tutar</th><th></th></tr>' + A.map(x => `<tr><td style="white-space:nowrap">${esc(kisaT(x.day))}</td><td>${esc(stName(x.staff_id))}${D.staff.some(t => t.user_id && t.user_id === x.created_by) ? '<br><span class="note">kendisi yazdı</span>' : ''}</td><td>${esc(x.note || '')}</td><td class="n">${tl(x.amount)}<br><span class="note">${x.pay}</span></td><td><button class="x" data-delav="${x.id}" aria-label="Avansı sil">✕</button></td></tr>`).join('') + `<tr><th colspan="3">Toplam</th><th class="n">${tl(tot)}</th><th></th></tr></table>` : `<p class="empty">${esc(avLbl)} haftasında avans yok.</p>`;
 }
 
 // Yedek: son indirme tarihi bu cihazda tutulur
@@ -769,7 +767,7 @@ function bind() {
       return;
     }
     const avm = e.target.closest('[data-avm]');
-    if (avm) { avMon = monShift(avMon, +avm.dataset.avm); await refresh(); return; }
+    if (avm) { avWk = addD(avWk, 7 * +avm.dataset.avm); if (avWk > monday(new Date())) avWk = monday(new Date()); await refresh(); return; }
     const dav = e.target.closest('[data-delav]');
     if (dav) {
       const x = D.adv.find(v => v.id === dav.dataset.delav);
@@ -978,7 +976,7 @@ function bind() {
     try {
       await must(sb.from('advances').insert({ staff_id: sid, amount, pay, note: $('avN').value.trim(), day }));
       $('avA').value = ''; $('avN').value = ''; msg(`${stName(sid)}: ${tl(amount)} avans (${pay}) eklendi.`);
-      avMon = day.slice(0, 7); document.activeElement?.blur?.(); await refresh();
+      avWk = monday(pd(day)); document.activeElement?.blur?.(); await refresh();
     } catch (err) { msg('Eklenemedi: ' + errText(err)); }
   });
   $('aTk').addEventListener('click', e => { const b = e.target.closest('[data-oc]'); if (b) openTk(b.dataset.oc); });
