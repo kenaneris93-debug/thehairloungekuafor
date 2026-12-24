@@ -32,7 +32,9 @@
     <div class="seg sub" id="ciroSub" role="tablist" aria-label="Ciro bölümleri"></div>
     <div data-sub="bugun">
     <div class="box day" id="dayBox"></div>
-    <h3 style="margin:24px 0 12px">Ciro raporu</h3>
+    </div>
+    <div data-sub="rapor" hidden>
+    <h3 style="margin:0 0 12px">Ciro raporu</h3>
     <div class="seg" id="period"></div>
     <div class="rng" id="prC" hidden><div><label for="prF">Başlangıç</label><input id="prF" type="date"></div><div><label for="prT">Bitiş</label><input id="prT" type="date"></div><button class="btn sm" type="button" data-rng="pr">Göster</button><p class="err" id="prE"></p></div>
     <div class="kpis" id="salonKpi"></div>
@@ -137,11 +139,12 @@
     <div id="mDet"></div>
   </section>
   <section id="t-ayar" hidden>
-    <div class="box" id="bkBox" style="margin-bottom:24px"><div class="dh"><h3>Yedek</h3><button class="btn sm" id="bkBtn" type="button">Yedek indir</button></div>
+    <div class="seg aysb" id="aySb" role="tablist" aria-label="Ayar bölümleri"></div>
+    <div class="box" id="bkBox" data-grp="yedek" style="margin-bottom:24px"><div class="dh"><h3>Yedek</h3><button class="btn sm" id="bkBtn" type="button">Yedek indir</button></div>
       <p class="note" id="bkInfo" style="margin:6px 0 0"></p>
       <p class="note" style="margin:6px 0 0">Tüm adisyon, randevu, gider, avans, borç ve müşteri notları tek bir Excel dosyası olarak bilgisayara iner. Haftada bir indirin. Dosyada müşteri adı ve telefonları var: güvenli bir klasörde saklayın, kimseyle paylaşmayın.</p>
       <p class="err" id="bkErr"></p></div>
-    <div id="ayar" class="grid2"></div><p class="note" id="saveMsg" style="margin-top:12px"></p>
+    <div id="ayar"></div><p class="note" id="saveMsg" style="margin-top:12px"></p>
     <div class="savebar" id="saveBar" hidden><span id="saveCnt"></span><button class="btn ghost sm" type="button" id="undoAll">Vazgeç</button><button class="btn" type="button" id="saveAll">Kaydet</button></div></section>
   <div class="fabs" id="fabs"><button class="fab alt" id="fabTk" type="button">+ Adisyon</button><button class="fab" id="fab" type="button" aria-label="Randevu oluştur">+ Randevu</button></div>
 </template>

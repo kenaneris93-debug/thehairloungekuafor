@@ -163,3 +163,8 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - `settings.money_acct` {cash, card}: nakit (kasa) Gökhan'da, kart ödemeleri Kenan'da. Havale çalışana göre `havale_acct` (Kenan→Kenan, Gökhan/Şadet→Gökhan).
 - `moneyBox(rows, rep)` (eski hvAcct yerine) Bugün / Haftalık / Ciro raporunda "💼 Para kimde": kişi başına nakit (gün: dayCash, hafta: cash_net) + kart + havale. Kartla/havaleyle ödenen gider ve avans düşülmez, not olarak yazılır.
 - Ayarlar kutusu adı "💼 Para ve havale hesapları" (`data-ma` cash/card + `data-hv`). WhatsApp haftalık raporuna "Para kimde" satırı.
+
+## Ayarlar ve Ciro düzeni (24 Ara 2026)
+- Ayarlar alt sekmeleri (`#aySb`, `AYG`, `ayGrp()`, seçim localStorage `thl_ayg`): Salon ve saatler · Çalışanlar · Hizmet ve ürün · Para ve giderler · Sadakat · Yedek. Kutular `data-grp` ile; gizli gruptaki değişiklikler de Kaydet çubuğuyla kaydedilir.
+- Sabit gider satırları `<details>` özet (ad · tutar · sıklık · ödeme), Düzenle ile açılır.
+- Ciro alt sekmeleri: Bugün · Haftalık · Giderler · Ciro raporu (yeni, eskiden Bugün'ün altındaydı) · Günlük döküm · Kapanan adisyonlar.

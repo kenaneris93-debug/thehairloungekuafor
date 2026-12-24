@@ -182,3 +182,5 @@ textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .fxr{margin:0 0 10px}.fxr .fxw{grid-column:1/-1}
 .mny{padding:4px 0;border-bottom:1px solid rgba(0,0,0,.08)}.mny:last-of-type{border-bottom:0}.hva .prow.sub{font-size:14px;padding:2px 0 2px 10px;color:var(--muted,#666)}
 .hva .prow>:last-child{white-space:nowrap}
+#ayar>[data-grp]{margin:0 0 24px}.aysb{margin:0 0 16px;flex-wrap:wrap}#ayar details[data-grp][hidden],#ayar [data-grp][hidden]{display:none}
+.fxr>summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;list-style:none}.fxr>summary::-webkit-details-marker{display:none}.fxr>summary::after{content:'Düzenle';margin-left:auto;font-size:13px;text-decoration:underline}.fxr[open]>summary::after{content:'Kapat'}.fxr>summary small{flex-basis:100%}.fxr[open]>summary{margin-bottom:10px}

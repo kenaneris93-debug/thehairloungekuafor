@@ -14,7 +14,7 @@ let wk = monday(new Date());
 let sub = 'bugun', dkR = 'bu-hafta';
 // Elle seçilen tarih aralıkları (Ciro raporu ve Günlük döküm için)
 const RG = { pr: null, dk: null };
-const SUBS = [['bugun', 'Bugün'], ['dokum', 'Günlük döküm'], ['hafta', 'Haftalık'], ['gider', 'Giderler'], ['kapanan', 'Kapanan adisyonlar']];
+const SUBS = [['bugun', 'Bugün'], ['hafta', 'Haftalık'], ['gider', 'Giderler'], ['rapor', 'Ciro raporu'], ['dokum', 'Günlük döküm'], ['kapanan', 'Kapanan adisyonlar']];
 const DKR = [['bu-hafta', 'Bu hafta'], ['gecen-hafta', 'Geçen hafta'], ['bu-ay', 'Bu ay'], ['gecen-ay', 'Geçen ay'], ['ozel', '📅 Tarih seç']];
 function dkRange(k, today = ds(new Date())) {
   const m = monday(pd(today)), [y, mo] = today.split('-').map(Number);
@@ -579,7 +579,7 @@ function cdRanges(L) {
   for (const d of [...new Set(L)].sort()) { const last = out[out.length - 1]; if (last && addD(last[1], 1) === d) last[1] = d; else out.push([d, d]); }
   return out;
 }
-const fxBox = () => `<div class="box" style="margin-top:24px" id="fxSet"><h3>📌 Sabit giderler</h3>
+const fxBox = () => `<div class="box" data-grp="para" id="fxSet"><h3>📌 Sabit giderler</h3>
     <p class="note" style="margin:0 0 10px">Çırak yemeği, haftalık, kira gibi her seferinde aynı olan giderler. Otomatik yazılmaz: ödeme günü Ciro → Giderler'de "Seçilenleri gidere yaz" kutusunda çıkar, tek tuşla yazarsınız.</p>
     ${FX().map((f, i) => fxRow(f, i)).join('')}
     <div class="btns" style="margin-top:8px"><button class="btn ghost sm" type="button" style="color:var(--ink)" data-fxadd>+ Sabit gider ekle</button><button class="btn sm" type="button" data-fxsave>Sabit giderleri kaydet</button></div>
@@ -587,7 +587,7 @@ const fxBox = () => `<div class="box" style="margin-top:24px" id="fxSet"><h3>�
   </div>`;
 function fxRow(f, i) {
   const o = (v, l, c) => `<option value="${v}" ${c ? 'selected' : ''}>${l}</option>`;
-  return `<div class="tk fxr" data-fxi="${i}" data-fxid="${esc(f.id)}">
+  return `<details class="tk fxr" data-fxi="${i}" data-fxid="${esc(f.id)}" ${f.name ? '' : 'open'}><summary><b>${esc(f.name || 'Yeni sabit gider')}</b> <span>${f.amount ? tl(f.amount) : ''}</span><small class="note">${f.name ? esc(fxWhen(f)) + ' · ' + esc(f.pay || 'Nakit') : ''}</small></summary>
     <div class="grid2" style="gap:0 12px"><div><label>Ad</label><input data-f="name" maxlength="60" value="${esc(f.name || '')}" placeholder="Örn. Kadir yemek"></div>
     <div><label>Tutar (₺)</label><input data-f="amount" inputmode="numeric" value="${f.amount || ''}"></div>
     <div><label>Sıklık</label><select data-f="freq">${o('gun', 'Günlük', f.freq === 'gun')}${o('hafta', 'Haftalık', f.freq === 'hafta')}${o('ay', 'Aylık', f.freq === 'ay')}</select></div>
@@ -597,7 +597,7 @@ function fxRow(f, i) {
       ? `<div class="chips">${GUN.map((g, k) => `<label class="chk lyv"><input type="checkbox" data-fd="${k + 1}" ${(f.days || []).includes(k + 1) ? 'checked' : ''}><span>${g}</span></label>`).join('')}</div>`
       : f.freq === 'hafta' ? `<select data-f="dow">${['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'].map((g, k) => o(k + 1, g, (f.dow || 6) === k + 1)).join('')}</select>`
       : `<input data-f="dom" type="number" min="1" max="28" value="${f.dom || 1}">`}</div></div>
-    <button class="linkdel" type="button" data-fxdel="${i}">Bu sabit gideri sil</button></div>`;
+    <button class="linkdel" type="button" data-fxdel="${i}">Bu sabit gideri sil</button></details>`;
 }
 // Ayarlardaki sabit gider formlarını okur
 function fxRead() {
@@ -610,12 +610,20 @@ function fxRead() {
   });
 }
 
+// Ayarlar alt sekmeleri: kutular data-grp ile gruplanır, seçilen grup görünür (değişiklikler gizli grupta da kaydedilir)
+const AYG = [['salon', 'Salon ve saatler'], ['ekip', 'Çalışanlar'], ['hizmet', 'Hizmet ve ürün'], ['para', 'Para ve giderler'], ['sadakat', 'Sadakat'], ['yedek', 'Yedek']];
+let ayG = localStorage.getItem('thl_ayg') || 'salon';
+function ayGrp() {
+  if (!AYG.some(([k]) => k === ayG)) ayG = 'salon';
+  $('aySb').innerHTML = AYG.map(([k, l]) => `<button class="chip" type="button" role="tab" data-ayg="${k}" aria-pressed="${ayG === k}">${l}</button>`).join('');
+  document.querySelectorAll('#t-ayar [data-grp]').forEach(el => { el.hidden = el.dataset.grp !== ayG; });
+}
 function renderSettings() {
   const sl = D.settings;
   const dayOpt = v => `<option value="-1" ${+v === -1 ? 'selected' : ''}>Yok</option>` + DAYS.map((d, i) => `<option value="${i}" ${+v === i ? 'selected' : ''}>${d}</option>`).join('');
   const inp = (k, label, extra = '') => `<label for="s-${k}">${label}</label><input id="s-${k}" data-k="${k}" value="${esc(sl[k] || '')}" ${extra}>`;
   $('ayar').innerHTML = `
-  <div class="box"><h3>Salon bilgileri</h3>
+  <div class="box" data-grp="salon"><h3>Salon bilgileri</h3>
     ${inp('addr', 'Adres')}
     ${inp('pn1', 'Birinci numaranın sahibi')}${inp('phone', 'Telefon ve WhatsApp', 'inputmode="tel"')}
     ${inp('pn2', 'İkinci numaranın sahibi')}${inp('phone2', 'İkinci telefon (boşsa sitede görünmez)', 'inputmode="tel"')}
@@ -631,8 +639,7 @@ function renderSettings() {
     <div class="cd-add rng2"><div><label for="cdDate">Başlangıç</label><input type="date" id="cdDate" min="${D.today}"></div><div><label for="cdEnd">Bitiş (tek gün için boş)</label><input type="date" id="cdEnd" min="${D.today}"></div><button class="btn sm" type="button" id="cdAdd">Ekle</button></div>
     <div class="cd-list">${cdRanges((sl.closed_days || []).filter(x => x >= D.today)).map(([a, b]) => `<span class="cd">${esc(a === b ? fmtD(a) : `${kisaT(a)} – ${fmtD(b)}`)}<button class="x" data-cdel="${a}|${b}" aria-label="${esc(a === b ? fmtD(a) : kisaT(a) + ' – ' + kisaT(b))} kaldır">✕</button></span>`).join('') || '<p class="empty">Özel kapalı gün yok.</p>'}</div>
   </div>
-  <div>
-  <div class="box" style="margin-bottom:24px"><h3>Çalışanlar</h3>
+  <div class="box" data-grp="ekip"><h3>Çalışanlar</h3>
     ${D.staff.filter(s => s.active).map(s => `<div class="tk">
       <div class="set st" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto"><input data-st="${s.id}:name" value="${esc(s.name)}" aria-label="İsim"><input data-st="${s.id}:title" value="${esc(s.title)}" aria-label="Unvan"><button class="x" data-delst="${s.id}" aria-label="${esc(s.name)} çalışanını kaldır">✕</button></div>
       <div class="set st" style="grid-template-columns:7.5em 7.5em minmax(0,1fr)"><input type="time" data-st="${s.id}:start_time" value="${hm(s.start_time)}" aria-label="Mesai başlangıcı"><input type="time" data-st="${s.id}:end_time" value="${hm(s.end_time)}" aria-label="Mesai bitişi"><select data-st="${s.id}:off_day" aria-label="İzin günü">${dayOpt(s.off_day)}</select></div>
@@ -640,12 +647,12 @@ function renderSettings() {
     </div>`).join('')}
     <button class="btn sm" id="addSt">+ Çalışan ekle</button>
     <p class="note">Kaldırılan çalışanın geçmiş cirosu raporlarda kalır. Çalışanın giriş yapabilmesi için Supabase'de aynı e-postayla bir kullanıcı açılmalıdır (README).</p></div>
-  <div class="box"><h3>Hizmetler ve fiyatlar</h3>
+  <div class="box" data-grp="hizmet"><h3>Hizmetler ve fiyatlar</h3>
     <div class="set sv"><span class="hd">Hizmet</span><span class="hd">Fiyat ₺</span><span class="hd">En fazla ₺</span><span class="hd">Süre dk</span><span></span></div>
     ${D.services.map((s, i) => `<div class="set sv"><input data-sv="${s.id}:name" value="${esc(s.name)}" aria-label="Hizmet adı"><input type="text" inputmode="numeric" data-sv="${s.id}:price" value="${s.price}" aria-label="Fiyat"><input type="text" inputmode="numeric" data-sv="${s.id}:price_max" value="${s.price_max ?? ''}" placeholder="—" aria-label="En yüksek fiyat"><input type="number" min="5" step="5" data-sv="${s.id}:duration" value="${s.duration}" aria-label="Süre (dakika)"><span class="svb"><button class="x" type="button" data-svmv="${s.id}" data-d="-1" aria-label="${esc(s.name)} yukarı taşı" ${i === 0 ? 'disabled' : ''}>↑</button><button class="x" type="button" data-svmv="${s.id}" data-d="1" aria-label="${esc(s.name)} aşağı taşı" ${i === D.services.length - 1 ? 'disabled' : ''}>↓</button><button class="x" type="button" data-delsv="${s.id}" aria-label="${esc(s.name)} hizmetini kaldır">✕</button></span></div>`).join('')}
     <button class="btn sm" id="addSv">+ Hizmet ekle</button>
     <p class="note">"En fazla" doluysa fiyat aralık olarak gösterilir; gerçek tutarı berber adisyonda girer. ↑ ↓ ile sırayı değiştirin; sitede ve adisyonda bu sırayla görünür.</p></div>
-  <div class="box" style="margin-top:24px"><h3>🎁 Sadakat: her ${esc(String(LY().every))}. gelişte hediye</h3>
+  <div class="box" data-grp="sadakat"><h3>🎁 Sadakat: her ${esc(String(LY().every))}. gelişte hediye</h3>
     <p class="note" style="margin:0 0 10px">Telefon numarasına göre sayılır. Aşağıda işaretli hizmetlerden biri olan her geliş 1 sayılır (sadece sakal gibi işaretsiz gelişler sayılmaz). Hak doğunca adisyonda <b>🎁 Hediye</b> seçeneği çıkar; hediye 0 ₺ olarak eklenir. Kullanılmayan hak dönem sonuna kadar saklanır.</p>
     <label class="chk"><input type="checkbox" data-ly="on" ${LY().on ? 'checked' : ''}><span>Kampanya açık</span></label>
     <div class="grid2" style="gap:0 12px">
@@ -658,18 +665,19 @@ function renderSettings() {
     <div class="chips">${D.services.map(v => `<label class="chk lyv"><input type="checkbox" data-sv="${v.id}:loyalty" ${v.loyalty ? 'checked' : ''}><span>${esc(v.name)}</span></label>`).join('')}</div>
   </div>
   ${fxBox()}
-  <div class="box" style="margin-top:24px"><h3>💼 Para ve havale hesapları</h3>
+  <div class="box" data-grp="para"><h3>💼 Para ve havale hesapları</h3>
     <p class="note" style="margin:0 0 10px">Para kimde toplanıyor? Raporlardaki "Para kimde" kutusu buna göre hesaplanır.</p>
     ${[['cash', 'Nakit (kasa)'], ['card', 'Kart ödemeleri']].map(([k, l]) => `<div class="hvs"><span>${l}</span><select data-ma="${k}" aria-label="${l} kimde"><option value="">Seçin</option>${D.staff.filter(y => y.active).map(y => `<option value="${y.id}" ${MA()[k] === y.id ? 'selected' : ''}>${esc(ilk(y.name))}'da</option>`).join('')}</select></div>`).join('')}
     <p class="note" style="margin:10px 0 6px"><b>Havale</b>: her çalışanın havalesi kimin hesabına yatıyor?</p>
     ${D.staff.filter(x => x.active).map(x => `<div class="hvs"><span>${esc(ilk(x.name))}</span><select data-hv="${x.id}" aria-label="${esc(ilk(x.name))} havalesi kimin hesabına" ><option value="">Seçin</option>${D.staff.filter(y => y.active).map(y => `<option value="${y.id}" ${HV()[x.id] === y.id ? 'selected' : ''}>${esc(ilk(y.name))} hesabı</option>`).join('')}</select></div>`).join('')}
   </div>
-  <details class="box" style="margin-top:24px" ${D.products.length ? 'open' : ''}><summary><h3 style="display:inline">🛍 Ürünler ve stok</h3> <span class="note">(isteğe bağlı)</span></summary><p class="note">Gerek yok: adisyondaki <b>🛍 Ürün satışı (₺)</b> kutusuna tutarı yazmak yeterli. Buraya yalnızca stoğunu takip etmek istediğin ürünleri ekle.</p>
+  <details class="box" data-grp="hizmet" open><summary><h3 style="display:inline">🛍 Ürünler ve stok</h3> <span class="note">(isteğe bağlı)</span></summary><p class="note">Gerek yok: adisyondaki <b>🛍 Ürün satışı (₺)</b> kutusuna tutarı yazmak yeterli. Buraya yalnızca stoğunu takip etmek istediğin ürünleri ekle.</p>
     ${D.products.length ? `<div class="set pd"><span class="hd">Ürün</span><span class="hd">Satış ₺</span><span class="hd">Alış ₺</span><span class="hd">Stok</span><span></span></div>` : ''}
     ${D.products.map(s => `<div class="set pd"><input data-pd="${s.id}:name" value="${esc(s.name)}" aria-label="Ürün adı" maxlength="60"><input type="text" inputmode="numeric" data-pd="${s.id}:price" value="${s.price}" aria-label="Satış fiyatı"><input type="text" inputmode="numeric" data-pd="${s.id}:cost" value="${s.cost ?? ''}" placeholder="—" aria-label="Alış fiyatı"><input type="text" inputmode="numeric" data-pd="${s.id}:stock" value="${s.stock}" aria-label="Stok adedi" class="${s.stock < 3 ? 'low' : ''}"><button class="x" type="button" data-delpd="${s.id}" aria-label="${esc(s.name)} ürününü kaldır">✕</button></div>`).join('') || '<p class="empty">Henüz ürün yok.</p>'}
     <button class="btn sm" id="addPd">+ Ürün ekle</button>
     <p class="note">Ürün, adisyona eklenir ve satışı yapan çalışanın adına yazılır; ama berber cirosuna ve haftalık hakedişe girmez, salon toplamında ayrı görünür. Stok adisyon kapanınca otomatik düşer; mal gelince Stok sütununu güncelleyin. Alış fiyatı yalnızca kâr hesabı içindir, personel görmez.</p></details>
-  </div>`;
+  `;
+  ayGrp();
 }
 
 const say = (t, err) => { $('saveMsg').textContent = t; $('saveMsg').className = err ? 'err' : 'note'; };
@@ -745,7 +753,7 @@ function bind() {
   document.addEventListener('change', e => {
     if (!e.target.matches('#fxSet [data-f="freq"]')) return;
     const L = fxRead(), i = +e.target.closest('.fxr').dataset.fxi; D.settings.fixed_exp = L;
-    e.target.closest('.fxr').outerHTML = fxRow(L[i], i); $('fxMsg').textContent = 'Kaydetmek için "Sabit giderleri kaydet"e basın.';
+    e.target.closest('.fxr').outerHTML = fxRow(L[i], i); document.querySelector(`#fxSet .fxr[data-fxi="${i}"]`).open = true; $('fxMsg').textContent = 'Kaydetmek için "Sabit giderleri kaydet"e basın.';
   });
   $('refresh').onclick = refresh;
   $('bkBtn').onclick = doBackup;
@@ -855,6 +863,8 @@ function bind() {
       catch (err) { $('fxMsg').className = 'err'; $('fxMsg').textContent = 'Kaydedilemedi: ' + errText(err); }
       return;
     }
+    const ag = e.target.closest('[data-ayg]');
+    if (ag) { ayG = ag.dataset.ayg; localStorage.setItem('thl_ayg', ayG); ayGrp(); scrollTo({ top: 0 }); return; }
     const fw = e.target.closest('[data-fxwrite]');
     if (fw) {
       const day = fw.dataset.fxwrite, rows = FX().filter(f => document.querySelector(`[data-fxon="${f.id}"]`)?.checked)
