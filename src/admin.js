@@ -257,7 +257,7 @@ function render() {
     : `<div class="alert" style="border-color:${f.err ? '#c8202f' : 'var(--line)'};background:var(--card)"><button class="ax" data-fx aria-label="Kapat">✕</button><b>${esc(f.title)}</b>${f.note ? `<p>${esc(f.note)}</p>` : ''}</div>`;
 
   const byWho = uid => { if (!uid) return 'müşteri / sistem'; const s = D.staff.find(x => x.user_id === uid); return s ? s.name : 'yönetim'; };
-  $('cxBox').hidden = !D.cx.length;
+  $('cxBox').hidden = !D.cx.length; $('cxN').textContent = D.cx.length;
   $('cxList').innerHTML = D.cx.map(({ a, kind }) => `<div class="pr"><div class="pi"><b>${esc(a.customer_name)}</b><span>${esc(fmtD(a.day).replace(/ [^ ]+$/, ''))} · <b>${esc(hm(a.at))}</b> · ${esc(a.service_name)} · ${esc(stName(a.staff_id))}</span><span class="${kind === 'iptal' ? 'note' : 'warn'}">${kind === 'iptal' ? `İptal eden: ${esc(byWho(a.cancelled_by))} · ${esc(fmtT(a.cancelled_at).split(' ').pop())}` : 'Gelmedi'}</span></div></div>`).join('');
   $('pendBox').hidden = !D.pending.length;
   $('pend').innerHTML = D.pending.length ? D.pending.map(a => {
