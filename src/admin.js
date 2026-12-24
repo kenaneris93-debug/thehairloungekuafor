@@ -371,7 +371,9 @@ function moneyBox(rows, rep) {
   let paid = 0;
   if (rep) for (const [k, v] of [['card_exp', (rep.ek || 0) + (rep.ak || 0)], ['hav_exp', (rep.eh || 0) + (rep.ah || 0)]]) {
     if (!v) continue;
-    if (MA()[k]) { const x = m.get(MA()[k]) || { na: 0, ka: 0, hv: 0, who: [] }; x.out = (x.out || 0) + v; m.set(MA()[k], x); } else paid += v;
+    const P = D.partners || [], tgt = MA()[k] === 'ortak' ? P.map((id, i) => [id, i ? Math.trunc(v / P.length) : v - Math.trunc(v / P.length) * (P.length - 1)]) : MA()[k] ? [[MA()[k], v]] : [];
+    if (!tgt.length) { paid += v; continue; }
+    tgt.forEach(([o, w]) => { const x = m.get(o) || { na: 0, ka: 0, hv: 0, who: [] }; x.out = (x.out || 0) + w; m.set(o, x); });
   }
   const who = o => o ? esc(ilk(stName(o))) + "'da" : '<span class="down">Seçilmedi</span>';
   return `<div class="hva"><b>💼 Para kimde${rep ? ' · ' + esc(rep.lbl) : ''}</b>` + [...m].map(([o, x]) => `<div class="mny"><div class="prow"><b>${who(o)}</b><b>${tl(x.na + x.ka + x.hv - (x.out || 0))}</b></div>` +
@@ -488,7 +490,8 @@ function renderAy() {
   const hold = new Map(), add = (o, v) => { if (v) hold.set(o || '', (hold.get(o || '') || 0) + v); };
   add(MA().cash, r.cash); add(MA().card, r.card); (r.staff || []).forEach(x => add(HV()[x.id], x.havale || 0));
   const ap = p => A.filter(a => a.pay === p).reduce((t, a) => t + a.amount, 0);
-  add(MA().cash, -(r.exp_cash || 0) - ap('Nakit')); add(MA().card_exp, -(r.exp_card || 0) - ap('Kart')); add(MA().hav_exp, -(r.exp_havale || 0) - ap('Havale'));
+  const out = (o, v) => { if (o === 'ortak' && P.length) { P.forEach((id, i) => add(id, i ? Math.trunc(v / P.length) : v - Math.trunc(v / P.length) * (P.length - 1))); } else add(o, v); };
+  out(MA().cash, -(r.exp_cash || 0) - ap('Nakit')); out(MA().card_exp, -(r.exp_card || 0) - ap('Kart')); out(MA().hav_exp, -(r.exp_havale || 0) - ap('Havale'));
   const unk = hold.get('') || 0;
   const rows = P.map(id => { const av = advOf(id), hak = half - av, h = hold.get(id) || 0; return { id, av, hak, h, diff: h - hak }; });
   const giver = rows.find(x => x.diff > 0), taker = rows.find(x => x.diff < 0);
@@ -717,7 +720,7 @@ function renderSettings() {
   ${fxBox()}
   <div class="box" data-grp="para"><h3>💼 Para ve havale hesapları</h3>
     <p class="note" style="margin:0 0 10px">Para kimde toplanıyor? Raporlardaki "Para kimde" kutusu buna göre hesaplanır.</p>
-    ${[['cash', 'Nakit (kasa)'], ['card', 'Kart ödemeleri'], ['card_exp', 'Kartla ödenen gider/avans'], ['hav_exp', 'Havaleyle ödenen gider/avans']].map(([k, l]) => `<div class="hvs"><span>${l}</span><select data-ma="${k}" aria-label="${l} kimde"><option value="">Seçin</option>${D.staff.filter(y => y.active).map(y => `<option value="${y.id}" ${MA()[k] === y.id ? 'selected' : ''}>${esc(ilk(y.name))}${k.endsWith('_exp') ? '' : "'da"}</option>`).join('')}</select></div>`).join('')}
+    ${[['cash', 'Nakit (kasa)'], ['card', 'Kart ödemeleri'], ['card_exp', 'Kartla ödenen gider/avans'], ['hav_exp', 'Havaleyle ödenen gider/avans']].map(([k, l]) => `<div class="hvs"><span>${l}</span><select data-ma="${k}" aria-label="${l} kimde"><option value="">Seçin</option>${k.endsWith('_exp') ? `<option value="ortak" ${MA()[k] === 'ortak' ? 'selected' : ''}>Ortak (yarı yarıya)</option>` : ''}${D.staff.filter(y => y.active).map(y => `<option value="${y.id}" ${MA()[k] === y.id ? 'selected' : ''}>${esc(ilk(y.name))}${k.endsWith('_exp') ? '' : "'da"}</option>`).join('')}</select></div>`).join('')}
     <p class="note" style="margin:10px 0 6px"><b>Havale</b>: her çalışanın havalesi kimin hesabına yatıyor?</p>
     ${D.staff.filter(x => x.active).map(x => `<div class="hvs"><span>${esc(ilk(x.name))}</span><select data-hv="${x.id}" aria-label="${esc(ilk(x.name))} havalesi kimin hesabına" ><option value="">Seçin</option>${D.staff.filter(y => y.active).map(y => `<option value="${y.id}" ${HV()[x.id] === y.id ? 'selected' : ''}>${esc(ilk(y.name))} hesabı</option>`).join('')}</select></div>`).join('')}
   </div>
