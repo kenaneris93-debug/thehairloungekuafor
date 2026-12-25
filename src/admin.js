@@ -51,7 +51,7 @@ const shared = () => { const sh = { ns: must(sb.rpc('noshow_counts')), debt: mus
 async function load(sh = shared()) {
   const today = ds(new Date());
   const mid = new Date(); mid.setHours(0, 0, 0, 0);
-  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay, dkAdv, prods, prep, wex, lo, fxe, ayRep, ayAdv, psets, wkAdv] = await Promise.all([
+  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay, dkAdv, prods, prep, wex, lo, fxe, ayRep, ayAdv, psets, wkAdv, wkTk] = await Promise.all([
     must(sb.from('settings').select('*').eq('id', 1).single()),
     must(sb.from('services').select('*').eq('active', true).order('sort')),
     must(sb.from('staff').select('*').order('sort')),
@@ -88,6 +88,7 @@ async function load(sh = shared()) {
     must(sb.from('advances').select('staff_id,amount,pay').gte('day', ayM + '-01').lte('day', ayEnd(ayM))).catch(() => []),
     must(sb.from('staff_pay_settings').select('staff_id,partner')).catch(() => []),
     must(sb.from('advances').select('staff_id,amount,pay').gte('day', wk).lte('day', addD(wk, 6))).catch(() => null),
+    must(sb.from('tickets').select('id,customer_name,staff_id,pay,closed_at,ticket_items(price)').eq('status', 'closed').gte('closed_at', pd(wk).toISOString()).lt('closed_at', pd(addD(wk, 7)).toISOString()).order('closed_at', { ascending: false })).catch(() => null),
   ]);
   { const f = [wk, ayM + '-01', today].sort()[0], t = [addD(wk, 6), ayEnd(ayM), today].sort().pop(), kp = cardPer(kO, settings.money_acct);
     const [ce, ca, ke, ka] = await Promise.all([
@@ -96,7 +97,7 @@ async function load(sh = shared()) {
       must(sb.from('expenses').select('id,day,amount,category,note').eq('pay', 'Kart').gte('day', kp[0]).lte('day', kp[1]).order('day').order('created_at')).catch(() => null),
       must(sb.from('advances').select('id,day,amount,staff_id,note').eq('pay', 'Kart').gte('day', kp[0]).lte('day', kp[1]).order('day')).catch(() => null)]);
     D.cep = [...ce, ...ca]; D.kart = ke && ka ? { per: kp, ex: ke, av: ka } : null; }
-  D.products = prods.filter(x => x.active); D.prep = prep; D.wex = wex; D.lo = lo; D.fxe = fxe; D.ayRep = ayRep; D.ayAdv = ayAdv; D.wkAdv = wkAdv; D.partners = (Array.isArray(psets) ? psets : []).filter(x => x.partner).map(x => x.staff_id);
+  D.products = prods.filter(x => x.active); D.prep = prep; D.wex = wex; D.lo = lo; D.fxe = fxe; D.ayRep = ayRep; D.ayAdv = ayAdv; D.wkAdv = wkAdv; D.wkTk = wkTk; D.partners = (Array.isArray(psets) ? psets : []).filter(x => x.partner).map(x => x.staff_id);
   D.daily = daily; D.wpay = wpay; D.dkAdv = dkAdv;
   D.adv = adv;
   D.cats = catRows.map(x => x.name);
@@ -259,7 +260,7 @@ function render() {
   for (const [k] of T) $('t-' + k).hidden = tab !== k;
   $('fabs').hidden = tab === 'ayar' || tab === 'avans';
   $('ciroSub').innerHTML = SUBS.map(([k, l]) => `<button class="chip" role="tab" data-sb="${k}" aria-selected="${sub === k}" aria-pressed="${sub === k}">${l}</button>`).join('');
-  document.querySelectorAll('#t-ciro > [data-sub]').forEach(el => { el.hidden = el.dataset.sub !== sub; });
+  document.querySelectorAll('#t-ciro > [data-sub]').forEach(el => { el.hidden = !el.dataset.sub.split(' ').includes(sub); });
   $('openBox').hidden = !D.open.length;
   const f = flash;
   $('flash').innerHTML = !f ? '' : f.text
@@ -456,7 +457,7 @@ function renderKasa() {
     ${w.exp_by_cat.length ? '<table class="exs">' + w.exp_by_cat.map(c => `<tr class="exc"><td><b>${esc(c.category)}</b></td><td class="n"><b>${tl(c.total)}</b></td></tr>` +
       (D.wex || []).filter(e => e.category === c.category).map(e => `<tr class="exi"><td>${esc(kisaT(e.day))}${e.note ? ` · ${esc(e.note)}` : ' · <span class="note">açıklama yok</span>'}${e.pay !== 'Nakit' ? ` <span class="note">(${esc(payLbl(e))})</span>` : ''}</td><td class="n">${tl(e.amount)}</td></tr>`).join('')).join('') + '</table>' : '<p class="empty">Bu hafta gider yok.</p>'}
     ${w.adv_total ? `<p class="note" style="margin-top:10px">Ayrıca avans: <b>${tl(w.adv_total)}</b> (Avans sekmesinde).</p>` : ''}`;
-  renderDokum(); renderPay(); renderAy(); renderKart(); payerOpts();
+  renderWkTk(); renderDokum(); renderPay(); renderAy(); renderKart(); payerOpts();
   if (!$('exD').value) { $('exD').value = D.today; $('exD').max = D.today; }
   renderCats();
 }
@@ -564,6 +565,18 @@ function ortakBox(w) {
     (unk ? `<p class="warn">Hesabı belirtilmemiş ${tl(Math.abs(unk))} var. Ayarlar → Para ve giderler bölümünden seçin; devir ondan sonra doğru olur.</p>`
       : giver && taker ? `<div class="hva"><b>Hafta sonu devri</b><div class="prow"><span>${esc(ilk(stName(giver.id)))} → ${esc(ilk(stName(taker.id)))}</span><b>${tl(giver.diff)}</b></div><p class="note" style="margin:4px 0 0">Bu tutar devredilince ikinizin elinde de kalan payınız kadar para olur. Devir yalnızca bu haftanın paralarına bakar; her hafta yapılmalıdır.</p></div>`
       : '<p class="note">Bu hafta ortaklar arasında devir gerekmiyor.</p>');
+}
+
+// Bu hafta: haftanın tüm kapanan adisyonları (yeniden eskiye), kendi içinde kayan liste
+function renderWkTk() {
+  const L = D.wkTk, thisWk = wk === monday(new Date());
+  const head = `<h3>${thisWk ? 'Bu haftanın' : esc(kisaT(wk)) + ' haftasının'} kapanan adisyonları</h3>`;
+  if (!L) { $('wkTk').innerHTML = head + '<p class="err">Yüklenemedi. Yenile\'ye basın.</p>'; return; }
+  const tot = L.filter(t => t.pay !== 'Borç').reduce((a, t) => a + sum(t), 0);
+  $('wkTk').innerHTML = head + `<p class="note" style="margin:2px 0 10px">${L.length} adisyon · ödenen toplam <b>${tl(tot)}</b>. Düzeltmek için "Bugün" sekmesinin altındaki kutudan günü seçin.</p>` +
+    (L.length ? `<div class="scroll" style="max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:12px"><table><tr><th>Gün · saat</th><th>Müşteri</th><th>Berber</th><th class="n">Tutar</th></tr>` +
+      L.map(t => `<tr><td style="white-space:nowrap">${esc(fmtT(t.closed_at))}</td><td>${esc(t.customer_name)}${t.pay === 'Borç' ? '<span class="debt">Borç</span>' : ''}</td><td>${esc(ilk(stName(t.staff_id)))}</td><td class="n">${tl(sum(t))}<br><span class="note">${esc(t.pay)}</span></td></tr>`).join('') + '</table></div>'
+      : '<p class="empty">Bu hafta kapanan adisyon yok.</p>');
 }
 
 function renderAy() {
