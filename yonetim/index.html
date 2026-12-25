@@ -33,28 +33,27 @@
     <div data-sub="bugun">
     <div class="box day" id="dayBox"></div>
     </div>
-    <div data-sub="rapor" hidden><div class="box" id="ayBox" style="margin-bottom:24px"></div></div>
-    <div data-sub="rapor" hidden>
-    <h3 style="margin:0 0 12px">Ciro raporu</h3>
+    <div data-sub="ay" hidden><div class="box" id="ayBox" style="margin-bottom:24px"></div></div>
+    <div data-sub="ay" hidden><details class="box fold" style="margin-bottom:24px"><summary><b>💳 Kredi kartı harcamaları</b></summary><div id="kartBox" style="margin-top:12px"></div></details></div>
+    <div data-sub="ay" hidden><details class="box fold" style="margin-bottom:24px"><summary><b>📊 Ciro raporu (dönem seçerek)</b></summary><div style="margin-top:12px">
     <div class="seg" id="period"></div>
     <div class="rng" id="prC" hidden><div><label for="prF">Başlangıç</label><input id="prF" type="date"></div><div><label for="prT">Bitiş</label><input id="prT" type="date"></div><button class="btn sm" type="button" data-rng="pr">Göster</button><p class="err" id="prE"></p></div>
     <div class="kpis" id="salonKpi"></div>
-    <div class="box" style="margin-bottom:24px"><h3>Çalışan cirosu</h3><div class="bars" id="bars"></div></div>
-    </div>
-    <div data-sub="rapor" hidden>
-    <div class="box" style="margin-bottom:24px"><h3>Gün gün ciro</h3>
+    <div class="box" style="margin-bottom:0"><h3>Çalışan cirosu</h3><div class="bars" id="bars"></div></div>
+    </div></details></div>
+    <div data-sub="ay" hidden>
+    <details class="box fold" style="margin-bottom:24px"><summary><b>📅 Gün gün ciro</b></summary><div style="margin-top:12px">
       <p class="note" style="margin:2px 0 10px">Her gün kim ne kadar ciro yaptı. Borç yazılanlar ciroda değil; tahsil edildiği gün girer.</p>
       <div class="seg" id="dkR"></div>
       <div class="rng" id="dkC" hidden><div><label for="dkF">Başlangıç</label><input id="dkF" type="date"></div><div><label for="dkT">Bitiş</label><input id="dkT" type="date"></div><button class="btn sm" type="button" data-rng="dk">Göster</button><p class="err" id="dkE"></p></div>
       <div class="scroll" id="dkTbl"></div>
-    </div>
+    </div></details>
     </div>
     <div data-sub="hafta" hidden>
     <div class="box" id="hafta" style="margin-bottom:24px"></div>
     <div class="box" id="payBox"></div>
     </div>
-    <div data-sub="kart" hidden><div class="box" id="kartBox"></div></div>
-    <div data-sub="gider" hidden>
+    <div data-sub="bugun" hidden>
     <div>
       <div class="box"><h3>Gider ekle</h3>
         <form id="exF" class="exf">
@@ -79,10 +78,10 @@
     </div>
     </div>
     <div data-sub="hafta" hidden><div class="box" style="margin-top:24px"><h3>Haftalık gider özeti</h3><div id="exSum"></div></div></div>
-    <div data-sub="kapanan" hidden>
+    <div style="margin-top:24px">
     <div class="box" id="clBox"><div class="dh"><h3>Kapanan adisyonlar</h3><input id="clDay" type="date" aria-label="Gün" style="width:auto;margin:0"></div>
       <p class="note" style="margin:4px 0 8px">Yanlış girilen adisyonu <b>Düzelt</b> ile değiştirin: fiyat, ödeme şekli, berber ya da silme.</p>
-      <div id="tkEd"></div><div class="scroll"><table id="closedTbl"></table></div></div>
+      <div id="tkEd"></div><div class="scroll" style="max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:12px"><table id="closedTbl"></table></div></div>
     </div>
   </section>
   <section id="t-randevu" hidden><div id="tkBox" class="box" style="margin-bottom:24px" hidden><div class="dh"><h3>Adisyon aç</h3><button class="x" type="button" id="tkClose" aria-label="Kapat">✕</button></div>

@@ -184,3 +184,4 @@ textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .hva .prow>:last-child{white-space:nowrap}
 #ayar>[data-grp]{margin:0 0 24px}.aysb{margin:0 0 16px;flex-wrap:wrap}#ayar details[data-grp][hidden],#ayar [data-grp][hidden]{display:none}
 .fxr>summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;list-style:none}.fxr>summary::-webkit-details-marker{display:none}.fxr>summary::after{content:'Düzenle';margin-left:auto;font-size:13px;text-decoration:underline}.fxr[open]>summary::after{content:'Kapat'}.fxr>summary small{flex-basis:100%}.fxr[open]>summary{margin-bottom:10px}
+details.fold > summary { cursor: pointer; list-style-position: inside; }

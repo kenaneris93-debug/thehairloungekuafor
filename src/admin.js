@@ -15,7 +15,7 @@ let wk = monday(new Date());
 let sub = 'bugun', dkR = 'bu-hafta', ayM = ds(new Date()).slice(0, 7), kO = 0;
 // Elle seçilen tarih aralıkları (Ciro raporu ve Günlük döküm için)
 const RG = { pr: null, dk: null };
-const SUBS = [['gider', 'Giderler'], ['bugun', 'Bugün'], ['hafta', 'Bu hafta'], ['kart', 'Kredi kartı'], ['rapor', 'Raporlar'], ['kapanan', 'Kapanan adisyonlar']];
+const SUBS = [['bugun', 'Bugün'], ['hafta', 'Bu hafta'], ['ay', 'Bu ay']];
 const DKR = [['bu-hafta', 'Bu hafta'], ['gecen-hafta', 'Geçen hafta'], ['bu-ay', 'Bu ay'], ['gecen-ay', 'Geçen ay'], ['ozel', '📅 Tarih seç']];
 function dkRange(k, today = ds(new Date())) {
   const m = monday(pd(today)), [y, mo] = today.split('-').map(Number);
@@ -425,7 +425,7 @@ function renderKasa() {
   const r = D.dayRep, c = D.closing;
   $('dayBox').innerHTML = `<div class="dh"><div><h3>Bugün · ${esc(kisaT(D.today))}</h3><p class="note" style="margin:2px 0 0">${c ? `Gün kapatıldı (${esc(fmtT(c.closed_at))}). Bu güne adisyon ve gider eklenemez.` : 'Gün sonunda kasayı sayıp günü kapatın.'}</p></div>
     ${c ? `<button class="btn ghost sm" style="color:var(--ink)" data-reopen>Günü yeniden aç</button>` : `<button class="btn" data-closeday>Günü kapat</button>`}</div>
-    <div class="kpis" style="margin:14px 0 0"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon${r.urun ? ` · hizmet ${tl(r.total - r.urun)} · 🛍 ürün ${tl(r.urun)}` : ''}</span></div><div class="kpi"><span>Nakit</span><b>${tl(r.cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(r.card)}</b></div>${r.havale ? `<div class="kpi"><span>Havale</span><b>${tl(r.havale)}</b><span>kasada değil</span></div>` : ''}<div class="kpi"><span>Gider</span><b>${tl(r.exp_total)}</b></div><div class="kpi hi"><span>Kasada olması gereken nakit</span><b>${tl(dayCash(r))}</b></div></div>
+    <div class="kpis" style="margin:14px 0 0"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon${r.urun ? ` · hizmet ${tl(r.total - r.urun)} · 🛍 ürün ${tl(r.urun)}` : ''}</span></div><div class="kpi"><span>Nakit</span><b>${tl(r.cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(r.card)}</b></div>${r.havale ? `<div class="kpi"><span>Havale</span><b>${tl(r.havale)}</b><span>kasada değil</span></div>` : ''}<div class="kpi"><span>Gider</span><b>${tl(r.exp_total)}</b></div><div class="kpi hi"><span>Kalan (ciro − gider)</span><b class="${r.total - r.exp_total < 0 ? 'down' : ''}">${tl(r.total - r.exp_total)}</b></div><div class="kpi"><span>Kasada olması gereken nakit</span><b>${tl(dayCash(r))}</b></div></div>
     ${r.staff.some(x => x.total || x.urun) ? `<h4 style="margin:16px 0 6px">Çalışanlar · bugün</h4>${staffTbl(r.staff.filter(x => x.total || x.urun || x.tickets).map(x => ({ n: ilk(x.name), hz: x.total, ur: x.urun || 0, k: x.tickets })))}${payTbl(r.staff.map(payRow), { cash: dayCash(r), ek: r.exp_card || 0, eh: r.exp_havale || 0, cp: cepIn(D.today, D.today), lbl: 'bugün' })}` : ''}
     ${r.adv_total ? `<p class="note" style="margin:10px 0 0">Bugün yazılan avans: <b>${tl(r.adv_total)}</b> — günlük kasadan düşülmez, haftalık kalandan düşer.</p>` : ''}
     ${r.debt || r.debt_in ? `<p class="note" style="margin:10px 0 0">Bugün borç yazılan: <b>${tl(r.debt)}</b> (ciroda ve kasada yok) · Bugün tahsil edilen borç: <b>${tl(r.debt_in)}</b> (ciroya ve kasaya girdi)</p>` : ''}
@@ -570,7 +570,7 @@ function renderAy() {
   const r = D.ayRep, P = D.partners || [], A = D.ayAdv || [];
   const [y, mo] = ayM.split('-').map(Number), name = new Date(y, mo - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
   const thisM = ayM === D.today.slice(0, 7);
-  const head = `<div class="dh"><h3>Aylık özet</h3><div class="wnav"><button class="chip" type="button" data-aym="-1" aria-label="Önceki ay">‹</button><span>${esc(name)}</span><button class="chip" type="button" data-aym="1" aria-label="Sonraki ay" ${thisM ? 'disabled' : ''}>›</button></div></div>
+  const head = `<div class="dh"><h3>Bu ay</h3><div class="wnav"><button class="chip" type="button" data-aym="-1" aria-label="Önceki ay">‹</button><span>${esc(name)}</span><button class="chip" type="button" data-aym="1" aria-label="Sonraki ay" ${thisM ? 'disabled' : ''}>›</button></div></div>
     <p class="note" style="margin:2px 0 12px">${thisM ? `Ayın 1'inden bugüne kadar.` : 'Ayın tamamı.'} Borç yazılan adisyon tahsil edildiği ayın cirosuna girer.</p>`;
   if (!r) { $('ayBox').innerHTML = head + '<p class="err">Aylık rapor yüklenemedi. Yenile\'ye basın.</p>'; return; }
   const { empAdv, kar, half } = ortakHesap(r, A, cepIn(ayM + '-01', ayEnd(ayM)));
@@ -936,7 +936,7 @@ function bind() {
     const kn = e.target.closest('[data-kn]');
     if (kn) { kO = Math.min(0, kO + +kn.dataset.kn); await refresh(); return; }
     const kd = e.target.closest('[data-kday]');
-    if (kd) { exDay = kd.dataset.kday < D.today ? kd.dataset.kday : null; $('exD').value = kd.dataset.kday; sub = 'gider'; await refresh(); return; }
+    if (kd) { exDay = kd.dataset.kday < D.today ? kd.dataset.kday : null; $('exD').value = kd.dataset.kday; sub = 'bugun'; await refresh(); $('exList')?.scrollIntoView({ block: 'center' }); return; }
     const sb1 = e.target.closest('[data-sb]');
     if (sb1) { sub = sb1.dataset.sb; render(); return; }
     const dkb = e.target.closest('[data-dk]');

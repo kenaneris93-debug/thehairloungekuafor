@@ -189,3 +189,4 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Sabit giderler canlıda boşaltıldı (fixed_exp = []), bölüm duruyor. Eski tanımlar oturum yedeğinde.
 - Takvimde hızlı taşıma (▲▼, ‹ ›) kullanıcı düşünüyor, yapılmadı.
 - (25 Ara, sonra) Kullanıcı isteği: "Giderler" alt sekmesi geri geldi ve EN BAŞTA (Bugün'ün solunda): yalnızca gider formu + günün listesi. Haftalık gider özeti "Bu hafta" sayfasında. Kullanıcı çok fazla değişiklikten şikâyetçi: yılbaşına kadar yeni özellik önerme/yapma, sadece hata düzeltme.
+- (25 Ara, son) Ciro YALNIZCA 3 sekme: Bugün (özet + Kalan KPI + gider formu/listesi), Bu hafta (kapanış, ortak devri, çalışan ödemeleri, haftalık gider özeti), Bu ay (aylık özet + açılır: Kredi kartı, Ciro raporu, Gün gün ciro). Kapanan adisyonlar her sekmenin altında, data-sub'suz, kendi içinde kayan kutu (max-height 420px).
