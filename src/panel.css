@@ -185,3 +185,21 @@ textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 #ayar>[data-grp]{margin:0 0 24px}.aysb{margin:0 0 16px;flex-wrap:wrap}#ayar details[data-grp][hidden],#ayar [data-grp][hidden]{display:none}
 .fxr>summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;list-style:none}.fxr>summary::-webkit-details-marker{display:none}.fxr>summary::after{content:'Düzenle';margin-left:auto;font-size:13px;text-decoration:underline}.fxr[open]>summary::after{content:'Kapat'}.fxr>summary small{flex-basis:100%}.fxr[open]>summary{margin-bottom:10px}
 details.fold > summary { cursor: pointer; list-style-position: inside; }
+
+/* Telefonda tablolar taşmasın */
+table.stc td,table.stc th{padding:7px 3px}
+table.stc{font-size:13.5px}
+table.stc.pyt th,table.stc.pyt td{padding-left:2px;padding-right:2px;font-size:12.5px}
+table.stc td.n,table.stc th.n{white-space:nowrap}
+table.dk td,table.dk th{padding:7px 3px;white-space:nowrap}
+table.dk{font-size:13px}
+table.dk tr.dk-x td{white-space:normal;background:var(--pg);color:var(--mut)}
+.hva .prow>:first-child{min-width:0}
+.hva .prow>:last-child{flex-shrink:0}
+table.dk{font-size:12px}
+table.dk td:first-child,table.dk th:first-child{white-space:normal}
+table.dk td,table.dk th{padding:6px 2px}
+#closedTbl td,#closedTbl th,#wkTk td,#wkTk th,#ayTk td,#ayTk th{padding:8px 4px;font-size:14px}
+@media(max-width:380px){table.dk{font-size:11px}table.dk td,table.dk th{padding:6px 1px}}
+table.dk td.n,table.dk th.n{padding-left:5px}
+@media(max-width:380px){table.dk td.n,table.dk th.n{padding-left:3px}table.dk tr.dk-t th{font-size:10.5px}}

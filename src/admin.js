@@ -297,10 +297,10 @@ function render() {
     return { id: s.id, n: s.name + (s.active ? '' : ' (ayrıldı)'), hz: r.total - (r.urun || 0), ur: r.urun || 0, k: r.tickets, ka: r.card || 0, hv: r.havale || 0, na: r.total - (r.card || 0) - (r.havale || 0) };
   });
   $('bars').innerHTML = staffTbl(per) + payTbl(per) + `<p class="note">Salon toplamı: <b>${tl(total)}</b>${urun ? ` (hizmet ${tl(total - urun)} + ürün ${tl(urun)})` : ''}. Her adisyon onu açan berberin cirosuna yazılır; ürün satışı berber cirosuna girmez, ayrı gösterilir. Borç yazılan adisyon ciroya tahsil edildiği gün girer.</p>` + prodReport();
-  $('closedTbl').innerHTML = '<tr><th>Zaman</th><th>Müşteri</th><th>Berber</th><th class="n">Tutar</th><th>Mesaj</th><th></th></tr>' + D.closed.map(t => {
+  $('closedTbl').innerHTML = '<tr><th>Saat</th><th>Müşteri</th><th class="n">Tutar</th><th></th></tr>' + D.closed.map(t => {
     const lt = t.ticket_items.reduce((a, i) => a + i.list_price, 0);
-    return `<tr><td style="white-space:nowrap">${fmtT(t.closed_at)}</td><td>${esc(t.customer_name)}${t.pay === 'Borç' ? '<span class="debt">Borç</span>' : ''}</td><td>${esc(stName(t.staff_id))}</td><td class="n">${tl(sum(t))}${lt !== sum(t) ? `<br><small class="note">liste ${tl(lt)}</small>` : ''}</td><td>${t.consent && t.phone ? `<a href="${esc(wa(t.phone, msgFor(t)))}" target="_blank" rel="noopener">Gönder</a>` : '<span class="note">İzin yok</span>'}</td><td><button class="btn sm ghost" style="color:var(--ink)" data-edtk="${t.id}">Düzelt</button>${t.edited_at ? '<br><span class="note">düzeltildi</span>' : ''}</td></tr>`;
-  }).join('') + (D.closed.length ? `<tr><td colspan="3"><b>Toplam (${D.closed.length} adisyon)</b></td><td class="n"><b>${tl(D.closed.filter(t => t.pay !== 'Borç').reduce((x, t) => x + sum(t), 0))}</b>${D.closed.some(t => t.pay === 'Borç') ? `<br><small class="note">+ borç ${tl(D.closed.filter(t => t.pay === 'Borç').reduce((x, t) => x + sum(t), 0))} (ciroda değil)</small>` : ''}</td><td></td><td></td></tr>` : '<tr><td colspan="6" class="empty">Bu gün kapanan adisyon yok.</td></tr>');
+    return `<tr><td style="white-space:nowrap">${esc(fmtT(t.closed_at).split(' ').pop())}</td><td>${esc(t.customer_name)}${t.pay === 'Borç' ? '<span class="debt">Borç</span>' : ''}<br><small class="note">${esc(ilk(stName(t.staff_id)))}</small></td><td class="n">${tl(sum(t))}${lt !== sum(t) ? `<br><small class="note">liste ${tl(lt)}</small>` : ''}</td><td><button class="btn sm ghost" style="color:var(--ink)" data-edtk="${t.id}">Düzelt</button>${t.edited_at ? '<br><span class="note">düzeltildi</span>' : ''}<br>${t.consent && t.phone ? `<a href="${esc(wa(t.phone, msgFor(t)))}" target="_blank" rel="noopener" style="font-size:13px">Mesaj gönder</a>` : '<span class="note" style="font-size:12px">izin yok</span>'}</td></tr>`;
+  }).join('') + (D.closed.length ? `<tr><td colspan="2"><b>Toplam (${D.closed.length} adisyon)</b>${D.closed.some(t => t.pay === 'Borç') ? `<br><small class="note">+ borç ${tl(D.closed.filter(t => t.pay === 'Borç').reduce((x, t) => x + sum(t), 0))} (ciroda değil)</small>` : ''}</td><td class="n"><b>${tl(D.closed.filter(t => t.pay !== 'Borç').reduce((x, t) => x + sum(t), 0))}</b></td><td></td></tr>` : '<tr><td colspan="4" class="empty">Bu gün kapanan adisyon yok.</td></tr>');
   if (!clDay) { $('clDay').value = ds(new Date()); $('clDay').max = ds(new Date()); }
 
   renderKasa();
@@ -356,7 +356,7 @@ function openEdit(t, host = 'tkEd') {
 function staffTbl(rows) {
   const H = rows.reduce((a, r) => a + r.hz, 0), U = rows.reduce((a, r) => a + r.ur, 0), K = rows.reduce((a, r) => a + (r.k || 0), 0);
   const c = v => v ? tl(v) : '<span class="note">—</span>';
-  return `<div class="scroll"><table class="stc"><tr><th>Çalışan</th><th class="n">Hizmet cirosu</th><th class="n">🛍 Ürün satışı</th><th class="n">Toplam</th></tr>` +
+  return `<div class="scroll"><table class="stc"><tr><th>Çalışan</th><th class="n">Hizmet cirosu</th><th class="n">Ürün</th><th class="n">Toplam</th></tr>` +
     rows.map(r => `<tr><td><b>${esc(r.n)}</b>${r.k !== undefined ? `<br><small class="note">${r.k} adisyon</small>` : ''}</td><td class="n">${c(r.hz)}</td><td class="n">${c(r.ur)}</td><td class="n">${c(r.hz + r.ur)}</td></tr>`).join('') +
     `<tr class="dk-t"><th>Salon</th><th class="n">${tl(H)}</th><th class="n">${tl(U)}</th><th class="n">${tl(H + U)}</th></tr></table></div>`;
 }
@@ -408,8 +408,8 @@ function moneyBox(rows, rep) {
       (x.na ? `<div class="prow sub"><span>Nakit (kasa)${rep ? ' <small class="note">gider ve avans düşülmüş</small>' : ''}</span><span>${tl(x.na)}</span></div>` : '') +
       (x.ka ? `<div class="prow sub"><span>Kart ödemeleri</span><span>${tl(x.ka)}</span></div>` : '') +
       (x.hv ? `<div class="prow sub"><span>Havale <small class="note">(${esc(x.who.join(', '))})</small></span><span>${tl(x.hv)}</span></div>` : '') +
-      (x.out ? `<div class="prow sub"><span>Kartla / havaleyle ödenen gider ve avans (payı)</span><span>− ${tl(x.out)}</span></div>` : '') +
-      (x.cep ? `<div class="prow sub"><span>Kendisindeki paradan ödenen gider ve avans</span><span>− ${tl(x.cep)}</span></div>` : '') + '</div>').join('') +
+      (x.out ? `<div class="prow sub"><span>Kart/havale gider payı</span><span>− ${tl(x.out)}</span></div>` : '') +
+      (x.cep ? `<div class="prow sub"><span>Kendi parasından gider</span><span>− ${tl(x.cep)}</span></div>` : '') + '</div>').join('') +
     (paid ? `<p class="note" style="margin:6px 0 0">Kartla / havaleyle ödenen gider ve avans (${tl(paid)}) bu tutarlardan düşülmedi.</p>` : '') +
     (m.has('') ? '<p class="note" style="margin:4px 0 0">Ayarlar → Para ve havale hesapları bölümünden seçin.</p>' : '') + '</div>';
 }
@@ -485,17 +485,22 @@ function renderDokum() {
   const cols = D.staff.filter(s => s.active || R.some(r => r.staff_id === s.id));
   const cell = (d, sid) => R.filter(r => r.day === d && (!sid || r.staff_id === sid));
   const add = (rows, k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
-  const gname = d => pd(d).toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short' });
+  const gname = d => `${pd(d).getDate()} ${pd(d).toLocaleDateString('tr-TR', { weekday: 'short' })}`;
   const hz = rows => add(rows, 'total') - add(rows, 'urun');
-  const td = rows => { const t = hz(rows), u = add(rows, 'urun'), n = add(rows, 'tickets'); return `<td class="n">${t || n || u ? `${tl(t)}<br><small class="note">${n} adisyon</small>${u ? `<br><small class="note">🛍 ${tl(u)}</small>` : ''}` : '<span class="note">—</span>'}</td>`; };
+  const td = rows => { const t = hz(rows), u = add(rows, 'urun'), n = add(rows, 'tickets'); return `<td class="n">${t || n || u ? tl(t) : '<span class="note">—</span>'}</td>`; };
   const salon = rows => {
     const t = add(rows, 'total'), h = add(rows, 'havale'), c = add(rows, 'card'), db = add(rows, 'debt');
-    return `<td class="n dk-s"><b>${tl(t)}</b>${t ? `<br><small class="note">${[['nakit', add(rows, 'cash')], ['kart', c], ['havale', h], ['🛍 ürün', add(rows, 'urun')]].filter(x => x[1]).map(x => `${x[0]} ${tl(x[1])}`).join('<br>')}</small>` : ''}${db ? `<br><small class="down">+ borç ${tl(db)}</small>` : ''}</td>`;
+    return `<td class="n dk-s"><b>${tl(t)}</b></td>`;
   };
+  // Satıra dokununca açılan ayrıntı: ödeme şekilleri, ürün, borç, çalışan başına adisyon
+  const det = (d, rows) => { const t = add(rows, 'total'); if (!t && !add(rows, 'debt')) return '';
+    const parts = [['Nakit', add(rows, 'cash')], ['Kart', add(rows, 'card')], ['Havale', add(rows, 'havale')], ['🛍 Ürün', add(rows, 'urun')], ['Borç yazılan', add(rows, 'debt')]].filter(x => x[1]).map(x => `${x[0]} ${tl(x[1])}`);
+    const per = cols.map(s => { const r = cell(d, s.id), n = add(r, 'tickets'); return n ? `${esc(ilk(s.name))} ${n} adisyon` : ''; }).filter(Boolean);
+    return `<tr class="dk-x" data-dkrow="${d}" hidden><td colspan="${cols.length + 2}"><small>${parts.join(' · ')}${per.length ? '<br>' + per.join(' · ') : ''}</small></td></tr>`; };
   const tot = add(R, 'total'), tu = add(R, 'urun'), open = days.filter(d => cell(d).length).length;
   const A = D.dkAdv || [], advOf = sid => A.filter(x => x.staff_id === sid).reduce((a, x) => a + x.amount, 0), av = A.reduce((a, x) => a + x.amount, 0);
   $('dkTbl').innerHTML = `<table class="dk"><tr><th>Gün</th><th class="n">Salon</th>${cols.map(s => `<th class="n">${esc(ilk(s.name))}</th>`).join('')}</tr>` +
-    days.map(d => { const rows = cell(d); return `<tr${rows.length ? '' : ' class="dk-off"'}><td style="white-space:nowrap">${d === D.today ? '<b>Bugün</b>' : esc(gname(d))}</td>${salon(rows)}${cols.map(s => td(cell(d, s.id))).join('')}</tr>`; }).join('') +
+    days.map(d => { const rows = cell(d), dt = det(d, rows); return `<tr${rows.length ? '' : ' class="dk-off"'}${dt ? ` data-dkx="${d}" style="cursor:pointer"` : ''}><td style="white-space:nowrap">${d === D.today ? '<b>Bugün</b>' : esc(gname(d))}${dt ? ' <small class="note">▸</small>' : ''}</td>${salon(rows)}${cols.map(s => td(cell(d, s.id))).join('')}</tr>${dt}`; }).join('') +
     `<tr class="dk-t"><th>Toplam ciro</th><th class="n">${tl(tot)}</th>${cols.map(s => `<th class="n">${tl(hz(R.filter(r => r.staff_id === s.id)))}</th>`).join('')}</tr>` +
     (tu ? `<tr><td>🛍 Ürün</td><td class="n">${tl(tu)}</td>${cols.map(s => { const v = add(R.filter(r => r.staff_id === s.id), 'urun'); return `<td class="n">${v ? tl(v) : '—'}</td>`; }).join('')}</tr>` : '') +
     (av ? `<tr><td>Avans</td><td class="n down">− ${tl(av)}</td>${cols.map(s => { const v = advOf(s.id); return `<td class="n${v ? ' down' : ''}">${v ? '− ' + tl(v) : '—'}</td>`; }).join('')}</tr>` +
@@ -583,8 +588,8 @@ function tkListBox(el, L, title, bu) {
   if (!L) { $(el).innerHTML = head + '<p class="err">Yüklenemedi. Yenile\'ye basın.</p>'; return; }
   const tot = L.filter(t => t.pay !== 'Borç').reduce((a, t) => a + sum(t), 0);
   $(el).innerHTML = head + `<p class="note" style="margin:2px 0 10px">${L.length} adisyon · ödenen toplam <b>${tl(tot)}</b>. Düzeltmek için "Bugün" sekmesinin altındaki kutudan günü seçin.</p>` +
-    (L.length ? `<div class="scroll" style="max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:12px"><table><tr><th>Gün · saat</th><th>Müşteri</th><th>Berber</th><th class="n">Tutar</th></tr>` +
-      L.map(t => `<tr><td style="white-space:nowrap">${esc(fmtT(t.closed_at))}</td><td>${esc(t.customer_name)}${t.pay === 'Borç' ? '<span class="debt">Borç</span>' : ''}</td><td>${esc(ilk(stName(t.staff_id)))}</td><td class="n">${tl(sum(t))}<br><span class="note">${esc(t.pay)}</span></td></tr>`).join('') + '</table></div>'
+    (L.length ? `<div class="scroll" style="max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:12px"><table><tr><th>Gün · saat</th><th>Müşteri</th><th class="n">Tutar</th></tr>` +
+      L.map(t => `<tr><td style="white-space:nowrap">${esc(fmtT(t.closed_at))}</td><td>${esc(t.customer_name)}${t.pay === 'Borç' ? '<span class="debt">Borç</span>' : ''}<br><small class="note">${esc(ilk(stName(t.staff_id)))}</small></td><td class="n" style="white-space:nowrap">${tl(sum(t))}<br><span class="note">${esc(t.pay)}</span></td></tr>`).join('') + '</table></div>'
       : `<p class="empty">${bu} kapanan adisyon yok.</p>`);
 }
 
@@ -959,6 +964,8 @@ function bind() {
     if (kn) { kO = Math.min(0, kO + +kn.dataset.kn); await refresh(); return; }
     const kd = e.target.closest('[data-kday]');
     if (kd) { exDay = kd.dataset.kday < D.today ? kd.dataset.kday : null; $('exD').value = kd.dataset.kday; sub = 'bugun'; await refresh(); $('exList')?.scrollIntoView({ block: 'center' }); return; }
+    const dkx = e.target.closest('[data-dkx]');
+    if (dkx) { const x = document.querySelector(`[data-dkrow="${dkx.dataset.dkx}"]`); if (x) x.hidden = !x.hidden; return; }
     const sb1 = e.target.closest('[data-sb]');
     if (sb1) { sub = sb1.dataset.sb; render(); await refresh(); return; }
     const dkb = e.target.closest('[data-dk]');
