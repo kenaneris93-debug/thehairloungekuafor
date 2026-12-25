@@ -8,6 +8,8 @@ const D = { msgs: [], cancelledSent: [], paid: new Set(), settings: null, servic
 let tab = 'randevu', period = 'ay', flash = null, cal = null, picked = [];
 // Haftalık kapanış: gösterilen haftanın Pazartesi'si
 const ayEnd = m => { const [y, mo] = m.split('-').map(Number); return ds(new Date(y, mo, 0)); };
+// Ciro sekmesinin dönemi: Bugün = o gün, Bu hafta = seçili hafta, Bu ay = seçili ay (içerideki tüm bölümler bu dönemi gösterir)
+const subRange = (today = ds(new Date())) => sub === 'hafta' ? [wk, addD(wk, 6)] : sub === 'ay' ? [ayM + '-01', ayEnd(ayM)] : [today, today];
 const monday = d => { const x = new Date(d); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return ds(x); };
 const addD = (s, n) => { const x = pd(s); x.setDate(x.getDate() + n); return ds(x); };
 let wk = monday(new Date());
@@ -50,6 +52,7 @@ const clash = a => D.approved.some(x => x.staff_id === a.staff_id && x.day === a
 const shared = () => { const sh = { ns: must(sb.rpc('noshow_counts')), debt: must(sb.rpc('debt_keys')) }; sh.ns.catch(() => {}); sh.debt.catch(() => {}); return sh; };
 async function load(sh = shared()) {
   const today = ds(new Date());
+  { const r = subRange(today); period = 'ozel'; RG.pr = r; dkR = 'ozel'; RG.dk = r; }
   const mid = new Date(); mid.setHours(0, 0, 0, 0);
   const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay, dkAdv, prods, prep, wex, lo, fxe, ayRep, ayAdv, psets, wkAdv, wkTk, ayTk] = await Promise.all([
     must(sb.from('settings').select('*').eq('id', 1).single()),
@@ -91,7 +94,7 @@ async function load(sh = shared()) {
     must(sb.from('tickets').select('id,customer_name,staff_id,pay,closed_at,ticket_items(price)').eq('status', 'closed').gte('closed_at', pd(wk).toISOString()).lt('closed_at', pd(addD(wk, 7)).toISOString()).order('closed_at', { ascending: false })).catch(() => null),
     must(sb.from('tickets').select('id,customer_name,staff_id,pay,closed_at,ticket_items(price)').eq('status', 'closed').gte('closed_at', pd(ayM + '-01').toISOString()).lt('closed_at', pd(addD(ayEnd(ayM), 1)).toISOString()).order('closed_at', { ascending: false })).catch(() => null),
   ]);
-  { const f = [wk, ayM + '-01', today].sort()[0], t = [addD(wk, 6), ayEnd(ayM), today].sort().pop(), kp = cardPer(kO, settings.money_acct);
+  { const f = [wk, ayM + '-01', today].sort()[0], t = [addD(wk, 6), ayEnd(ayM), today].sort().pop(), kp = subRange(today);
     const [ce, ca, ke, ka] = await Promise.all([
       must(sb.from('expenses').select('day,amount,payer').eq('pay', 'Cepten').gte('day', f).lte('day', t)).catch(() => []),
       must(sb.from('advances').select('day,amount,payer').eq('pay', 'Cepten').gte('day', f).lte('day', t)).catch(() => []),
@@ -284,7 +287,7 @@ function render() {
 
   const P = [['gun', 'Bugün'], ['hafta', 'Bu hafta'], ['ay', 'Bu ay'], ['tum', 'Tüm zamanlar'], ['ozel', '📅 Tarih seç']];
   $('period').innerHTML = P.map(([k, l]) => `<button class="chip" data-p="${k}" aria-pressed="${period === k}">${l}</button>`).join('');
-  showRng('pr', period === 'ozel');
+  showRng('pr', false);
   const total = D.report.reduce((a, r) => a + r.total, 0), count = D.report.reduce((a, r) => a + r.tickets, 0);
   const urun = D.report.reduce((a, r) => a + (r.urun || 0), 0);
   const card = D.report.reduce((a, r) => a + r.card, 0), hav = D.report.reduce((a, r) => a + (r.havale || 0), 0), debt = D.report.reduce((a, r) => a + (r.debt || 0), 0), list = D.report.reduce((a, r) => a + r.list_total, 0);
@@ -474,7 +477,7 @@ function showRng(k, on) {
 // Günlük döküm: satırlar gün, sütunlar çalışanlar ve salon toplamı
 function renderDokum() {
   $('dkR').innerHTML = DKR.map(([k, l]) => `<button class="chip" data-dk="${k}" aria-pressed="${dkR === k}">${l}</button>`).join('');
-  showRng('dk', dkR === 'ozel');
+  showRng('dk', false);
   const R = D.daily;
   if (!R) { $('dkTbl').innerHTML = '<p class="err">Döküm yüklenemedi. Yenile\'ye basın.</p>'; return; }
   const [from, to] = dkRange(dkR, D.today), days = [];
@@ -521,10 +524,8 @@ function renderKart() {
   const [f, t] = K.per, L = [...K.ex.map(e => ({ ...e, kind: 'g' })), ...K.av.map(a => ({ ...a, kind: 'a', category: 'Avans · ' + ilk(stName(a.staff_id)) }))].sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
   const tot = L.reduce((a, x) => a + x.amount, 0), cats = new Map();
   L.forEach(x => { const c = x.kind === 'a' ? 'Avans' : x.category; cats.set(c, (cats.get(c) || 0) + x.amount); });
-  $('kartBox').innerHTML = `<div class="dh"><h3>Kredi kartı</h3><div class="wnav"><button class="chip" type="button" data-kn="-1" aria-label="Önceki ekstre">‹</button><span>${esc(kisaT(f))} – ${esc(kisaT(t))}</span><button class="chip" type="button" data-kn="1" aria-label="Sonraki ekstre" ${kO >= 0 ? 'disabled' : ''}>›</button></div></div>
-    <p class="note" style="margin:2px 0 12px">İşyeri kartıyla ("Kart") yazılan gider ve avanslar, ekstre dönemine göre. Bankadan gelen ekstreyle karşılaştırın. Ekstre ödemesini ayrıca gider yazmayın, harcamalar zaten burada.</p>
-    <div style="margin:0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">${opt}</div>
-    <div class="kpis"><div class="kpi hi"><span>${kO ? 'Bu ekstrede' : 'Bu dönem şu ana kadar'}</span><b>${tl(tot)}</b><span>${L.length} harcama</span></div></div>
+  $('kartBox').innerHTML = `<p class="note" style="margin:0 0 12px">${esc(kisaT(f))}${f !== t ? ' – ' + esc(kisaT(t)) : ''} · işyeri kartıyla ("Kart") yazılan gider ve avanslar. Ekstre ödemesini ayrıca gider yazmayın.</p>
+    <div class="kpis"><div class="kpi hi"><span>Kartla harcanan</span><b>${tl(tot)}</b><span>${L.length} harcama</span></div></div>
     ${cats.size ? `<details class="hva" style="margin-top:10px"><summary><b>Kategoriye göre</b> · ${tl(tot)}</summary>${[...cats].map(([c, v]) => `<div class="prow sub"><span>${esc(c)}</span><span>${tl(v)}</span></div>`).join('')}</details>` : ''}
     ${L.length ? '<div class="scroll" style="margin-top:10px"><table><tr><th>Tarih</th><th>Ne</th><th class="n">Tutar</th><th></th></tr>' + L.map(x => `<tr><td style="white-space:nowrap">${esc(kisaT(x.day))}</td><td>${esc(x.category)}${x.note ? `<br><span class="note">${esc(x.note)}</span>` : ''}</td><td class="n">${tl(x.amount)}</td><td>${x.kind === 'g' ? `<button class="btn sm ghost" type="button" style="color:var(--ink)" data-kday="${x.day}">Düzelt</button>` : ''}</td></tr>`).join('') + `<tr><th colspan="2">Toplam</th><th class="n">${tl(tot)}</th><th></th></tr></table></div>` : '<p class="empty">Bu dönemde kartla yazılmış harcama yok.</p>'}
 `;
@@ -959,7 +960,7 @@ function bind() {
     const kd = e.target.closest('[data-kday]');
     if (kd) { exDay = kd.dataset.kday < D.today ? kd.dataset.kday : null; $('exD').value = kd.dataset.kday; sub = 'bugun'; await refresh(); $('exList')?.scrollIntoView({ block: 'center' }); return; }
     const sb1 = e.target.closest('[data-sb]');
-    if (sb1) { sub = sb1.dataset.sb; render(); return; }
+    if (sb1) { sub = sb1.dataset.sb; render(); await refresh(); return; }
     const dkb = e.target.closest('[data-dk]');
     if (dkb) { dkR = dkb.dataset.dk; if (dkR === 'ozel' && !RG.dk) RG.dk = [monday(new Date()), D.today]; renderDokum(); await refresh(); return; }
     const rgb = e.target.closest('[data-rng]');
