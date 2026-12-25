@@ -33,6 +33,7 @@
     <div data-sub="bugun">
     <div class="box day" id="dayBox"></div>
     </div>
+    <div data-sub="rapor" hidden><div class="box" id="ayBox" style="margin-bottom:24px"></div></div>
     <div data-sub="rapor" hidden>
     <h3 style="margin:0 0 12px">Ciro raporu</h3>
     <div class="seg" id="period"></div>
@@ -40,21 +41,20 @@
     <div class="kpis" id="salonKpi"></div>
     <div class="box" style="margin-bottom:24px"><h3>Çalışan cirosu</h3><div class="bars" id="bars"></div></div>
     </div>
-    <div data-sub="dokum" hidden>
-    <div class="box"><h3>Günlük döküm</h3>
+    <div data-sub="rapor" hidden>
+    <div class="box" style="margin-bottom:24px"><h3>Gün gün ciro</h3>
       <p class="note" style="margin:2px 0 10px">Her gün kim ne kadar ciro yaptı. Borç yazılanlar ciroda değil; tahsil edildiği gün girer.</p>
       <div class="seg" id="dkR"></div>
       <div class="rng" id="dkC" hidden><div><label for="dkF">Başlangıç</label><input id="dkF" type="date"></div><div><label for="dkT">Bitiş</label><input id="dkT" type="date"></div><button class="btn sm" type="button" data-rng="dk">Göster</button><p class="err" id="dkE"></p></div>
       <div class="scroll" id="dkTbl"></div>
     </div>
     </div>
-    <div data-sub="ay" hidden><div class="box" id="ayBox"></div></div>
     <div data-sub="hafta" hidden>
     <div class="box" id="hafta" style="margin-bottom:24px"></div>
     <div class="box" id="payBox"></div>
     </div>
     <div data-sub="kart" hidden><div class="box" id="kartBox"></div></div>
-    <div data-sub="gider" hidden>
+    <div data-sub="hafta" hidden>
     <div class="grid2">
       <div class="box"><h3>Gider ekle</h3>
         <form id="exF" class="exf">

@@ -15,7 +15,7 @@ let wk = monday(new Date());
 let sub = 'bugun', dkR = 'bu-hafta', ayM = ds(new Date()).slice(0, 7), kO = 0;
 // Elle seçilen tarih aralıkları (Ciro raporu ve Günlük döküm için)
 const RG = { pr: null, dk: null };
-const SUBS = [['bugun', 'Bugün'], ['hafta', 'Haftalık'], ['ay', 'Aylık özet'], ['gider', 'Giderler'], ['kart', 'Kredi kartı'], ['rapor', 'Ciro raporu'], ['dokum', 'Günlük döküm'], ['kapanan', 'Kapanan adisyonlar']];
+const SUBS = [['bugun', 'Bugün'], ['hafta', 'Bu hafta'], ['kart', 'Kredi kartı'], ['rapor', 'Raporlar'], ['kapanan', 'Kapanan adisyonlar']];
 const DKR = [['bu-hafta', 'Bu hafta'], ['gecen-hafta', 'Geçen hafta'], ['bu-ay', 'Bu ay'], ['gecen-ay', 'Geçen ay'], ['ozel', '📅 Tarih seç']];
 function dkRange(k, today = ds(new Date())) {
   const m = monday(pd(today)), [y, mo] = today.split('-').map(Number);
@@ -51,7 +51,7 @@ const shared = () => { const sh = { ns: must(sb.rpc('noshow_counts')), debt: mus
 async function load(sh = shared()) {
   const today = ds(new Date());
   const mid = new Date(); mid.setHours(0, 0, 0, 0);
-  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay, dkAdv, prods, prep, wex, lo, fxe, ayRep, ayAdv, psets] = await Promise.all([
+  const [settings, services, staff, pending, approved, open, closed, report, cancelledSent, week, dayRep, closing, expenses, cxToday, nsToday, nsc, adv, catRows, dk, daily, wpay, dkAdv, prods, prep, wex, lo, fxe, ayRep, ayAdv, psets, wkAdv] = await Promise.all([
     must(sb.from('settings').select('*').eq('id', 1).single()),
     must(sb.from('services').select('*').eq('active', true).order('sort')),
     must(sb.from('staff').select('*').order('sort')),
@@ -87,6 +87,7 @@ async function load(sh = shared()) {
     must(sb.rpc('period_report', { p_from: ayM + '-01', p_to: [ayEnd(ayM), today].sort()[0] })).catch(() => null),
     must(sb.from('advances').select('staff_id,amount,pay').gte('day', ayM + '-01').lte('day', ayEnd(ayM))).catch(() => []),
     must(sb.from('staff_pay_settings').select('staff_id,partner')).catch(() => []),
+    must(sb.from('advances').select('staff_id,amount,pay').gte('day', wk).lte('day', addD(wk, 6))).catch(() => null),
   ]);
   { const f = [wk, ayM + '-01', today].sort()[0], t = [addD(wk, 6), ayEnd(ayM), today].sort().pop(), kp = cardPer(kO, settings.money_acct);
     const [ce, ca, ke, ka] = await Promise.all([
@@ -95,7 +96,7 @@ async function load(sh = shared()) {
       must(sb.from('expenses').select('id,day,amount,category,note').eq('pay', 'Kart').gte('day', kp[0]).lte('day', kp[1]).order('day').order('created_at')).catch(() => null),
       must(sb.from('advances').select('id,day,amount,staff_id,note').eq('pay', 'Kart').gte('day', kp[0]).lte('day', kp[1]).order('day')).catch(() => null)]);
     D.cep = [...ce, ...ca]; D.kart = ke && ka ? { per: kp, ex: ke, av: ka } : null; }
-  D.products = prods.filter(x => x.active); D.prep = prep; D.wex = wex; D.lo = lo; D.fxe = fxe; D.ayRep = ayRep; D.ayAdv = ayAdv; D.partners = (Array.isArray(psets) ? psets : []).filter(x => x.partner).map(x => x.staff_id);
+  D.products = prods.filter(x => x.active); D.prep = prep; D.wex = wex; D.lo = lo; D.fxe = fxe; D.ayRep = ayRep; D.ayAdv = ayAdv; D.wkAdv = wkAdv; D.partners = (Array.isArray(psets) ? psets : []).filter(x => x.partner).map(x => x.staff_id);
   D.daily = daily; D.wpay = wpay; D.dkAdv = dkAdv;
   D.adv = adv;
   D.cats = catRows.map(x => x.name);
@@ -104,7 +105,9 @@ async function load(sh = shared()) {
   D.ns = new Map(nsc.map(r => [r.key, r.n]));
   Object.assign(D, { week, dayRep, closing, expenses, today });
   const ids = approved.map(a => a.id);
-  const tkSt = new Map(ids.length ? (await must(sb.from('tickets').select('appointment_id,status').in('appointment_id', ids))).map(t => [t.appointment_id, t.status]) : []);
+  const tkRows = ids.length ? await must(sb.from('tickets').select('appointment_id,status,pay,ticket_items(price)').in('appointment_id', ids)) : [];
+  const tkSt = new Map(tkRows.map(t => [t.appointment_id, t.status]));
+  D.tkPay = new Map(tkRows.map(t => [t.appointment_id, { pay: t.pay, tot: (t.ticket_items || []).reduce((a, i) => a + i.price, 0) }]));
   const paid = new Set(tkSt.keys()); D.tkSt = tkSt;
   Object.assign(D, { settings, services, staff, pending, approved, open, closed, report, paid });
   // Müşteriye gönderilmesi gereken WhatsApp mesajları (personelin yazdığı/değiştirdiği/iptal ettiği randevular)
@@ -299,7 +302,7 @@ function render() {
   renderAdv();
   $('msgs').innerHTML = D.msgs.length ? `<div class="box" style="margin-bottom:24px;border-color:#1c9e4f"><h3>Gönderilecek WhatsApp mesajları <span class="badge">${D.msgs.length}</span></h3><p class="note" style="margin:0 0 10px">Personelin yazdığı, değiştirdiği veya iptal ettiği randevular. Salon telefonundan gönderin.</p>` +
     D.msgs.map(({ a, kind }) => `<div class="tk"><header><b>${esc(a.customer_name)}</b><span class="tag">${kind === 'iptal' ? 'İptal bilgisi' : 'Randevu bilgisi'}</span></header><p style="margin:6px 0" class="note">${esc(fmtD(a.day))} ${esc(hm(a.at))} · ${esc(a.service_name)} · ${esc(stName(a.staff_id))} · ${esc(a.phone)}</p><div class="row"><a class="btn wa sm" data-wa1="${a.id}" data-wkind="${kind}" href="${esc(wa(a.phone, kind === 'iptal' ? cxMsg(a) : okMsg(a)))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a><button class="btn ghost sm" style="color:var(--ink)" data-waskip="${a.id}" data-wkind="${kind}">Gönderme</button></div></div>`).join('') + '</div>' : '';
-  $('upc').innerHTML = D.approved.length ? '<div class="scroll"><table><tr><th>Gün</th><th>Saat</th><th>Müşteri</th><th>Hizmet</th><th>Berber</th><th></th></tr>' + D.approved.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td class="n">${esc(hm(a.at))}</td><td>${esc(a.customer_name)}<br><span class="note">${esc(a.phone)}</span></td><td>${esc(a.service_name)}</td><td>${esc(stName(a.staff_id))}</td><td style="white-space:nowrap">${D.paid.has(a.id) ? (D.tkSt.get(a.id) === 'closed' ? '<span class="tag">Tamamlandı ✓</span>' : '<span class="tag">Adisyon açık</span>') : `<button class="btn sm" data-coa="${a.id}" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button> <button class="x" data-cancel="${a.id}" aria-label="Randevuyu iptal et">✕</button>`}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Onaylı randevu yok.</p>';
+  $('upc').innerHTML = D.approved.length ? '<div class="scroll"><table><tr><th>Gün</th><th>Saat</th><th>Müşteri</th><th>Hizmet</th><th>Berber</th><th></th></tr>' + D.approved.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td class="n">${esc(hm(a.at))}</td><td>${esc(a.customer_name)}<br><span class="note">${esc(a.phone)}</span></td><td>${esc(a.service_name)}</td><td>${esc(stName(a.staff_id))}</td><td style="white-space:nowrap">${D.paid.has(a.id) ? (D.tkSt.get(a.id) === 'closed' ? `<span class="tag">Tamamlandı ✓</span><br><span class="note">${esc(D.tkPay.get(a.id)?.pay || '')} · ${tl(D.tkPay.get(a.id)?.tot || 0)}</span>` : '<span class="tag">Adisyon açık</span>') : `<button class="btn sm" data-coa="${a.id}" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button> <button class="x" data-cancel="${a.id}" aria-label="Randevuyu iptal et">✕</button>`}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Onaylı randevu yok.</p>';
 
   renderBackup();
   if (tab === 'ayar' && !dirty.size && !$('ayar').contains(document.activeElement)) renderSettings();
@@ -439,6 +442,7 @@ function renderKasa() {
       <div><span>Gider</span><b>${tl(w.exp_total)}</b><small>${w.exp_by_cat.map(c => `${esc(c.category)} ${tl(c.total)}`).join(' · ') || 'Gider girilmedi'}${w.adv_total ? ` · <b>Avans ${tl(w.adv_total)}</b>` : ''}</small></div>
       <div class="hi"><span>Kalan</span><b>${tl(w.net)}</b><small>Kasadaki nakit: ${tl(w.cash_net)}</small></div>
     </div>
+    ${ortakBox(w)}
     ${w.debt || w.debt_in || w.debt_open ? `<p class="note">Bu hafta borç yazılan ${tl(w.debt)} · tahsil edilen ${tl(w.debt_in)} · <b class="down">toplam açık borç ${tl(w.debt_open)}</b></p>` : ''}
     <h4>Personel cirosu</h4>
     ${staffTbl(w.staff.map(x => ({ n: ilk(x.name), hz: x.total, ur: x.urun || 0, k: x.tickets })))}
@@ -524,6 +528,44 @@ function renderKart() {
 `;
 }
 
+// Ortak payı ve devir: r = period/week raporu, A = dönemin avansları, cp = ortaktaki paradan ödenenler
+function ortakHesap(r, A, cp) {
+  const P = D.partners || [];
+  const advOf = id => A.filter(a => a.staff_id === id).reduce((t, a) => t + a.amount, 0);
+  const empAdv = A.filter(a => !P.includes(a.staff_id)).reduce((t, a) => t + a.amount, 0);
+  const kar = r.total - r.exp_total - empAdv, half = Math.round(kar / 2);
+  const hold = new Map(), add = (o, v) => { if (v) hold.set(o || '', (hold.get(o || '') || 0) + v); };
+  add(MA().cash, r.cash); add(MA().card, r.card); (r.staff || []).forEach(x => add(HV()[x.id], x.havale || 0));
+  const ap = p => A.filter(a => a.pay === p).reduce((t, a) => t + a.amount, 0);
+  const out = (o, v) => { if (o === 'ortak' && P.length) { P.forEach((id, i) => add(id, i ? Math.trunc(v / P.length) : v - Math.trunc(v / P.length) * (P.length - 1))); } else add(o, v); };
+  cp.forEach(([o, v]) => add(o, -v));
+  out(MA().cash, -(r.exp_cash || 0) - ap('Nakit')); out(MA().card_exp, -(r.exp_card || 0) - ap('Kart')); out(MA().hav_exp, -(r.exp_havale || 0) - ap('Havale'));
+  const unk = hold.get('') || 0;
+  const rows = P.map(id => { const av = advOf(id), hak = half - av, h = hold.get(id) || 0; return { id, av, hak, h, diff: h - hak }; });
+  return { P, empAdv, kar, half, unk, rows, giver: rows.find(x => x.diff > 0), taker: rows.find(x => x.diff < 0) };
+}
+// "Bu hafta": ortak payları (yarı yarıya) ve hafta sonu devri
+function ortakBox(w) {
+  if (!D.wkAdv) return '<p class="err">Ortak payı yüklenemedi. Yenile\'ye basın.</p>';
+  const { P, kar, half, unk, rows, giver, taker, empAdv } = ortakHesap(w, D.wkAdv, cepIn(wk, addD(wk, 6)));
+  if (!P.length) return '';
+  const unpaid = (D.wpay || []).filter(x => !x.partner && !x.paid_id && x.payable > 0);
+  return `<h4 style="margin:16px 0 6px">🤝 Ortak payları ve devir</h4>
+    <div class="hva"><div class="prow"><b>Kalan kâr</b><b class="${kar < 0 ? 'down' : ''}">${tl(kar)}</b></div>
+      <div class="prow sub"><span>Ciro</span><span>${tl(w.total)}</span></div>
+      <div class="prow sub"><span>Giderler</span><span>− ${tl(w.exp_total)}</span></div>
+      ${empAdv ? `<div class="prow sub"><span>Çalışan avansları</span><span>− ${tl(empAdv)}</span></div>` : ''}
+      <div class="prow sub"><span>Ortak başı (yarısı)</span><span>${tl(half)}</span></div></div>
+    ${unpaid.length ? `<p class="warn">⚠ ${unpaid.map(x => `${esc(ilk(x.name))}: ${tl(x.payable)}`).join(', ')} ödemesi bu hafta "Ödendi" yapılmadı. Ödenince kalan kâr bu kadar düşer; devirden önce aşağıdan Ödendi'ye basın.</p>` : ''}
+    <div class="hva">` + rows.map(x => `<div class="mny"><div class="prow"><b>${esc(ilk(stName(x.id)))} · kalan payı</b><b>${tl(x.hak)}</b></div>
+        <div class="prow sub"><span>Kârın yarısı</span><span>${tl(half)}</span></div>
+        ${x.av ? `<div class="prow sub"><span>Bu hafta aldığı avans</span><span>− ${tl(x.av)}</span></div>` : ''}
+        <div class="prow sub"><span>Şu an elinde</span><span>${tl(x.h)}</span></div></div>`).join('') + '</div>' +
+    (unk ? `<p class="warn">Hesabı belirtilmemiş ${tl(Math.abs(unk))} var. Ayarlar → Para ve giderler bölümünden seçin; devir ondan sonra doğru olur.</p>`
+      : giver && taker ? `<div class="hva"><b>Hafta sonu devri</b><div class="prow"><span>${esc(ilk(stName(giver.id)))} → ${esc(ilk(stName(taker.id)))}</span><b>${tl(giver.diff)}</b></div><p class="note" style="margin:4px 0 0">Bu tutar devredilince ikinizin elinde de kalan payınız kadar para olur. Devir yalnızca bu haftanın paralarına bakar; her hafta yapılmalıdır.</p></div>`
+      : '<p class="note">Bu hafta ortaklar arasında devir gerekmiyor.</p>');
+}
+
 function renderAy() {
   const r = D.ayRep, P = D.partners || [], A = D.ayAdv || [];
   const [y, mo] = ayM.split('-').map(Number), name = new Date(y, mo - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
@@ -531,20 +573,8 @@ function renderAy() {
   const head = `<div class="dh"><h3>Aylık özet</h3><div class="wnav"><button class="chip" type="button" data-aym="-1" aria-label="Önceki ay">‹</button><span>${esc(name)}</span><button class="chip" type="button" data-aym="1" aria-label="Sonraki ay" ${thisM ? 'disabled' : ''}>›</button></div></div>
     <p class="note" style="margin:2px 0 12px">${thisM ? `Ayın 1'inden bugüne kadar.` : 'Ayın tamamı.'} Borç yazılan adisyon tahsil edildiği ayın cirosuna girer.</p>`;
   if (!r) { $('ayBox').innerHTML = head + '<p class="err">Aylık rapor yüklenemedi. Yenile\'ye basın.</p>'; return; }
-  const advOf = id => A.filter(a => a.staff_id === id).reduce((t, a) => t + a.amount, 0);
-  const empAdv = A.filter(a => !P.includes(a.staff_id)).reduce((t, a) => t + a.amount, 0);
-  const kar = r.total - r.exp_total - empAdv, half = Math.round(kar / 2);
+  const { empAdv, kar, half } = ortakHesap(r, A, cepIn(ayM + '-01', ayEnd(ayM)));
   const cats = (r.exp_by_cat || []).map(c => `<div class="prow sub"><span>${esc(c.category)}</span><span>${tl(c.total)}</span></div>`).join('');
-  // Kimde ne kadar kaldı: gelir − o kişinin ödediği gider ve avans
-  const hold = new Map(), add = (o, v) => { if (v) hold.set(o || '', (hold.get(o || '') || 0) + v); };
-  add(MA().cash, r.cash); add(MA().card, r.card); (r.staff || []).forEach(x => add(HV()[x.id], x.havale || 0));
-  const ap = p => A.filter(a => a.pay === p).reduce((t, a) => t + a.amount, 0);
-  const out = (o, v) => { if (o === 'ortak' && P.length) { P.forEach((id, i) => add(id, i ? Math.trunc(v / P.length) : v - Math.trunc(v / P.length) * (P.length - 1))); } else add(o, v); };
-  cepIn(ayM + '-01', ayEnd(ayM)).forEach(([o, v]) => add(o, -v));
-  out(MA().cash, -(r.exp_cash || 0) - ap('Nakit')); out(MA().card_exp, -(r.exp_card || 0) - ap('Kart')); out(MA().hav_exp, -(r.exp_havale || 0) - ap('Havale'));
-  const unk = hold.get('') || 0;
-  const rows = P.map(id => { const av = advOf(id), hak = half - av, h = hold.get(id) || 0; return { id, av, hak, h, diff: h - hak }; });
-  const giver = rows.find(x => x.diff > 0), taker = rows.find(x => x.diff < 0);
   const fxM = FX().filter(f => f.freq === 'ay' && !fxDone(f, thisM ? D.today : ayEnd(ayM)));
   $('ayBox').innerHTML = head + `
     <div class="kpis"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon${r.urun ? ' · ürün ' + tl(r.urun) : ''}</span></div>
@@ -552,16 +582,7 @@ function renderAy() {
       <div class="kpi hi"><span>Net kâr</span><b class="${kar < 0 ? 'down' : ''}">${tl(kar)}</b><span>ortak başı ${tl(half)}</span></div></div>
     ${fxM.length || (r.exp_by_cat || []).every(c => c.category !== 'Maaş ve prim') ? `<p class="warn">⚠ ${[...fxM.map(f => `${esc(f.name)} (${tl(f.amount)}) bu ay gidere yazılmadı`), ...((r.exp_by_cat || []).every(c => c.category !== 'Maaş ve prim') ? ['bu ay hiç maaş/hakediş ödemesi yazılmadı'] : [])].join(' · ')}. Yazılmayan gider kârı olduğundan yüksek gösterir.</p>` : ''}
     ${cats ? `<details class="hva" style="margin-top:10px"><summary><b>Giderler kategoriye göre</b> · ${tl(r.exp_total)}</summary>${cats}${empAdv ? `<div class="prow sub"><span>Çalışan avansları</span><span>${tl(empAdv)}</span></div>` : ''}</details>` : ''}
-    <h4 style="margin:18px 0 6px">Ortak payları (yarı yarıya)</h4>
-    ${P.length ? `<div class="hva">` + rows.map(x => `<div class="mny"><div class="prow"><b>${esc(ilk(stName(x.id)))} · kalan payı</b><b>${tl(x.hak)}</b></div>
-        <div class="prow sub"><span>Kârın yarısı</span><span>${tl(half)}</span></div>
-        ${x.av ? `<div class="prow sub"><span>Bu ay aldığı avans</span><span>− ${tl(x.av)}</span></div>` : ''}
-        <div class="prow sub"><span>Şu an elinde</span><span>${tl(x.h)}</span></div></div>`).join('') + '</div>' +
-      (unk ? `<p class="warn">Hesabı belirtilmemiş ${tl(Math.abs(unk))} var (kartla / havaleyle ödenen gider veya avans kimden çıktı?). Ayarlar → Para ve giderler bölümünden seçin; devir hesabı ondan sonra doğru olur.</p>`
-        : giver && taker ? `<div class="hva"><b>🤝 Ay sonu devri</b><div class="prow"><span>${esc(ilk(stName(giver.id)))} → ${esc(ilk(stName(taker.id)))}</span><b>${tl(giver.diff)}</b></div><p class="note" style="margin:4px 0 0">Bu tutar devredilince ikinizin elinde de kalan payınız kadar para olur.</p></div>`
-        : '<p class="note">Ortaklar arasında devir gerekmiyor.</p>')
-      : '<p class="note">Ortak tanımlı değil (Ciro → Haftalık → Çalışan ödemeleri → Ücret ayarı → Salon ortağı).</p>'}
-    <p class="note" style="margin-top:10px">Net kâr = ciro − giderler − çalışan avansları. Ortağın aldığı avans kârı düşürmez, kendi payından düşer. "Elinde": o ortağa gelen nakit/kart/havale eksi onun ödediği (ve kendisindeki paradan ödenen) gider ve avanslar.</p>`;
+    <p class="note" style="margin-top:10px">Ayın toplamı, bilgi için. Ortak payı ve devir her hafta "Bu hafta" sayfasında hesaplanır.</p>`;
 }
 
 // Haftalık çalışan ödemesi: ciro, avans, (ayar varsa) hakediş, ödenecek; "Ödendi" gider olarak yazılır
@@ -915,7 +936,7 @@ function bind() {
     const kn = e.target.closest('[data-kn]');
     if (kn) { kO = Math.min(0, kO + +kn.dataset.kn); await refresh(); return; }
     const kd = e.target.closest('[data-kday]');
-    if (kd) { exDay = kd.dataset.kday < D.today ? kd.dataset.kday : null; $('exD').value = kd.dataset.kday; sub = 'gider'; await refresh(); return; }
+    if (kd) { exDay = kd.dataset.kday < D.today ? kd.dataset.kday : null; $('exD').value = kd.dataset.kday; sub = 'hafta'; await refresh(); $('exList')?.scrollIntoView({ block: 'center' }); return; }
     const sb1 = e.target.closest('[data-sb]');
     if (sb1) { sub = sb1.dataset.sb; render(); return; }
     const dkb = e.target.closest('[data-dk]');
@@ -926,7 +947,7 @@ function bind() {
       if (!f || !t) return err('İki tarihi de seçin.');
       if (f > t) return err('Başlangıç, bitişten sonra olamaz.');
       if (t > D.today) return err('Bitiş bugünden ileri olamaz.');
-      if (k === 'dk' && (pd(t) - pd(f)) / 864e5 > 370) return err('Günlük döküm en fazla 1 yıl gösterir.');
+      if (k === 'dk' && (pd(t) - pd(f)) / 864e5 > 370) return err('Gün gün ciro en fazla 1 yıl gösterir.');
       err(''); RG[k] = [f, t]; await refresh(); return;
     }
     const pd1 = e.target.closest('[data-paid]');

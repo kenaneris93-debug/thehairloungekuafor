@@ -180,3 +180,11 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Gider ve avans formunda "Ödeyen": otomatik (Nakit→kasa, Kart/Havale→ortak) ya da "Kenan'da / Gökhan'da biriken paradan". Ortak seçilince pay='Cepten', payer=staff_id (DB kısıtı: Cepten ⇔ payer dolu). Kasa/kart/havale toplamlarına girmez, toplam gidere girer.
 - Para kimde (gün/hafta) ve Aylık özet "Elinde" hesabı Cepten kayıtları ödeyenden düşer (`D.cep`, `cepIn`).
 - Ciro → "Kredi kartı" sekmesi (`renderKart`, `kO`, `cardPer`): pay='Kart' gider+avans, ekstre dönemine göre. Kesim günü sekmeden seçilir, `settings.money_acct.cut` (0 = ay sonu). Ekstre ödemesi gider yazılmaz.
+
+## Ciro sadeleştirme ve haftalık ortak devri (25 Ara 2026)
+- Ciro alt sekmeleri: Bugün, Bu hafta, Kredi kartı, Raporlar, Kapanan adisyonlar. HTML'de aynı data-sub birden çok div'de: "hafta" = haftalık kapanış + çalışan ödemeleri + gider formu/listesi; "rapor" = Aylık özet + Ciro raporu + Gün gün ciro (eski "Günlük döküm").
+- Kâr paylaşımı ve devir HAFTALIK yapılıyor (kullanıcı). `ortakHesap(r, A, cp)` ortak hesap; `ortakBox(w)` Bu hafta sayfasında (week_report + `D.wkAdv` + cepIn). Aylık özet artık yalnızca bilgi (devir yok).
+- Şadet o hafta Ödendi yapılmadıysa uyarı. Devir yalnızca o haftanın paralarına bakar.
+- Yaklaşan randevular: tamamlananda ödeme şekli ve tutar (`D.tkPay`).
+- Sabit giderler canlıda boşaltıldı (fixed_exp = []), bölüm duruyor. Eski tanımlar oturum yedeğinde.
+- Takvimde hızlı taşıma (▲▼, ‹ ›) kullanıcı düşünüyor, yapılmadı.
