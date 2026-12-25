@@ -15,7 +15,7 @@ let wk = monday(new Date());
 let sub = 'bugun', dkR = 'bu-hafta', ayM = ds(new Date()).slice(0, 7), kO = 0;
 // Elle seçilen tarih aralıkları (Ciro raporu ve Günlük döküm için)
 const RG = { pr: null, dk: null };
-const SUBS = [['bugun', 'Bugün'], ['hafta', 'Bu hafta'], ['kart', 'Kredi kartı'], ['rapor', 'Raporlar'], ['kapanan', 'Kapanan adisyonlar']];
+const SUBS = [['gider', 'Giderler'], ['bugun', 'Bugün'], ['hafta', 'Bu hafta'], ['kart', 'Kredi kartı'], ['rapor', 'Raporlar'], ['kapanan', 'Kapanan adisyonlar']];
 const DKR = [['bu-hafta', 'Bu hafta'], ['gecen-hafta', 'Geçen hafta'], ['bu-ay', 'Bu ay'], ['gecen-ay', 'Geçen ay'], ['ozel', '📅 Tarih seç']];
 function dkRange(k, today = ds(new Date())) {
   const m = monday(pd(today)), [y, mo] = today.split('-').map(Number);
@@ -936,7 +936,7 @@ function bind() {
     const kn = e.target.closest('[data-kn]');
     if (kn) { kO = Math.min(0, kO + +kn.dataset.kn); await refresh(); return; }
     const kd = e.target.closest('[data-kday]');
-    if (kd) { exDay = kd.dataset.kday < D.today ? kd.dataset.kday : null; $('exD').value = kd.dataset.kday; sub = 'hafta'; await refresh(); $('exList')?.scrollIntoView({ block: 'center' }); return; }
+    if (kd) { exDay = kd.dataset.kday < D.today ? kd.dataset.kday : null; $('exD').value = kd.dataset.kday; sub = 'gider'; await refresh(); return; }
     const sb1 = e.target.closest('[data-sb]');
     if (sb1) { sub = sb1.dataset.sb; render(); return; }
     const dkb = e.target.closest('[data-dk]');

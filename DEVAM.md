@@ -188,3 +188,4 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Yaklaşan randevular: tamamlananda ödeme şekli ve tutar (`D.tkPay`).
 - Sabit giderler canlıda boşaltıldı (fixed_exp = []), bölüm duruyor. Eski tanımlar oturum yedeğinde.
 - Takvimde hızlı taşıma (▲▼, ‹ ›) kullanıcı düşünüyor, yapılmadı.
+- (25 Ara, sonra) Kullanıcı isteği: "Giderler" alt sekmesi geri geldi ve EN BAŞTA (Bugün'ün solunda): yalnızca gider formu + günün listesi. Haftalık gider özeti "Bu hafta" sayfasında. Kullanıcı çok fazla değişiklikten şikâyetçi: yılbaşına kadar yeni özellik önerme/yapma, sadece hata düzeltme.
