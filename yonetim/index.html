@@ -43,8 +43,8 @@
             <div><label for="exN">Açıklama (isteğe bağlı)</label><input id="exN" maxlength="200" placeholder="Örn. şampuan, elektrik" autocomplete="off"></div>
             <div><label for="exD">Tarih</label><input id="exD" type="date" required></div>
           </div>
-          <div class="paybar" style="margin-top:12px"><button class="btn" type="submit" data-exp="Nakit">Ekle · Nakit</button><button class="btn" type="submit" data-exp="Kart">Ekle · Kart</button><button class="btn" type="submit" data-exp="Havale">Ekle · Havale</button><button class="btn" type="submit" data-exp="Cepten" id="exWb" hidden>Ekle · cepten</button></div>
-          <div style="margin-top:10px"><label for="exW">Ödeyen</label><select id="exW" data-payer="ex"><option value="">Kasa / işyeri kartı / havale (otomatik)</option></select></div>
+          <div class="paybar" style="margin-top:12px"><button class="btn" type="submit" data-exp="Nakit">Kasadan nakit</button><button class="btn" type="submit" data-exp="Kart">Kredi kartıyla</button><button class="btn" type="submit" data-exp="Havale">Havaleyle</button><button class="btn" type="submit" data-exp="Cepten" id="exWb" hidden>Ekle · cepten</button></div>
+          <div style="margin-top:10px"><label for="exW">Ödeyen</label><select id="exW" data-payer="ex"><option value="">Salon parası (kasa, kredi kartı, havale)</option></select></div>
           <p class="note" id="exMsg">Kasadan ödenenler "Nakit", işyeri kartıyla "Kart", banka hesabından "Havale". Kenan'da ya da Gökhan'da biriken paradan ödendiyse "Ödeyen"den onu seçin. Kasadan yalnızca Nakit düşer.</p>
         </form>
         <details id="catEd" class="pset"><summary>Kategorileri düzenle (ekle / sil)</summary>
@@ -121,7 +121,7 @@
             <div><label for="avD">Tarih</label><input id="avD" type="date" required></div>
           </div>
           <div class="paybar" style="margin-top:12px"><button class="btn" type="submit" data-av="Nakit">Ekle · Nakit</button><button class="btn" type="submit" data-av="Kart">Ekle · Kart</button><button class="btn" type="submit" data-av="Havale">Ekle · Havale</button><button class="btn" type="submit" data-av="Cepten" id="avWb" hidden>Ekle · cepten</button></div>
-          <div style="margin-top:10px"><label for="avW">Ödeyen</label><select id="avW" data-payer="av"><option value="">Kasa / işyeri kartı / havale (otomatik)</option></select></div>
+          <div style="margin-top:10px"><label for="avW">Ödeyen</label><select id="avW" data-payer="av"><option value="">Salon parası (kasa, kredi kartı, havale)</option></select></div>
           <p class="note" id="avMsg">Kasadan verilen avans kasadaki nakitten düşülür. Çalışan kendi avanslarını kendi panelinde görür.</p>
         </form>
       </div>

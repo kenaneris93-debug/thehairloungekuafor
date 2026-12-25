@@ -514,10 +514,10 @@ function renderDokum() {
 function payerOpts() {
   for (const k of ['ex', 'av']) {
     const s = $(k + 'W'), v = s.value, P = D.partners || [];
-    s.innerHTML = '<option value="">Kasa / işyeri kartı / havale (otomatik)</option>' + P.map(id => `<option value="${id}" ${id === v ? 'selected' : ''}>${esc(ilk(stName(id)))}'da biriken paradan</option>`).join('');
+    s.innerHTML = '<option value="">Salon parası (kasa, kredi kartı, havale)</option>' + P.map(id => `<option value="${id}" ${id === v ? 'selected' : ''}>${esc(ilk(stName(id)))}'a gelen paradan (POS, havale)</option>`).join('');
     const on = !!s.value;
     document.querySelectorAll(`[data-${k === 'ex' ? 'exp' : 'av'}]:not([data-${k === 'ex' ? 'exp' : 'av'}="Cepten"])`).forEach(b => { b.hidden = on; });
-    $(k + 'Wb').hidden = !on; if (on) $(k + 'Wb').textContent = `Ekle · ${ilk(stName(s.value))}'daki paradan`;
+    $(k + 'Wb').hidden = !on; if (on) $(k + 'Wb').textContent = `${ilk(stName(s.value))}'a gelen paradan`;
   }
 }
 
