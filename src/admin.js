@@ -9,7 +9,7 @@ let tab = 'randevu', period = 'ay', flash = null, cal = null, picked = [];
 // Haftalık kapanış: gösterilen haftanın Pazartesi'si
 const ayEnd = m => { const [y, mo] = m.split('-').map(Number); return ds(new Date(y, mo, 0)); };
 // Ciro sekmesinin dönemi: Bugün = o gün, Bu hafta = seçili hafta, Bu ay = seçili ay (içerideki tüm bölümler bu dönemi gösterir)
-const subRange = (today = ds(new Date())) => sub === 'hafta' ? [wk, addD(wk, 6)] : sub === 'ay' ? [ayM + '-01', ayEnd(ayM)] : [today, today];
+const subRange = (today = ds(new Date())) => sub === 'hafta' ? [wk, addD(wk, 6)] : sub === 'ay' ? [ayM + '-01', ayEnd(ayM)] : [exDay || today, exDay || today];
 const monday = d => { const x = new Date(d); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return ds(x); };
 const addD = (s, n) => { const x = pd(s); x.setDate(x.getDate() + n); return ds(x); };
 let wk = monday(new Date());
@@ -66,8 +66,8 @@ async function load(sh = shared()) {
     must(sb.rpc('revenue_report', period === 'ozel' && RG.pr ? { p_from: pd(RG.pr[0]).toISOString(), p_to: pd(addD(RG.pr[1], 1)).toISOString() } : { p_from: since(period).toISOString() })),
     must(sb.from('appointments').select('*').eq('status', 'cancelled').eq('wa_sent', 'ok').gte('day', today).order('day').order('at')),
     must(sb.rpc('week_report', { p_monday: wk })),
-    must(sb.rpc('period_report', { p_from: today, p_to: today })),
-    must(sb.from('day_closings').select('day,closed_at,totals').eq('day', today).maybeSingle()),
+    must(sb.rpc('period_report', { p_from: exDay || today, p_to: exDay || today })),
+    must(sb.from('day_closings').select('day,closed_at,totals').eq('day', exDay || today).maybeSingle()),
     must(sb.from('expenses').select('*').eq('day', exDay || today).order('created_at', { ascending: false })),
     must(sb.from('appointments').select('*').eq('status', 'cancelled').gte('cancelled_at', mid.toISOString()).order('cancelled_at', { ascending: false })),
     must(sb.from('appointments').select('*').eq('status', 'noshow').eq('day', today).order('at')),
@@ -301,7 +301,7 @@ function render() {
     const lt = t.ticket_items.reduce((a, i) => a + i.list_price, 0);
     return `<tr><td style="white-space:nowrap">${esc(fmtT(t.closed_at).split(' ').pop())}</td><td>${esc(t.customer_name)}${t.pay === 'Borç' ? '<span class="debt">Borç</span>' : ''}<br><small class="note">${esc(ilk(stName(t.staff_id)))}</small></td><td class="n">${tl(sum(t))}${lt !== sum(t) ? `<br><small class="note">liste ${tl(lt)}</small>` : ''}</td><td><button class="btn sm ghost" style="color:var(--ink)" data-edtk="${t.id}">Düzelt</button>${t.edited_at ? '<br><span class="note">düzeltildi</span>' : ''}<br>${t.consent && t.phone ? `<a href="${esc(wa(t.phone, msgFor(t)))}" target="_blank" rel="noopener" style="font-size:13px">Mesaj gönder</a>` : '<span class="note" style="font-size:12px">izin yok</span>'}</td></tr>`;
   }).join('') + (D.closed.length ? `<tr><td colspan="2"><b>Toplam (${D.closed.length} adisyon)</b>${D.closed.some(t => t.pay === 'Borç') ? `<br><small class="note">+ borç ${tl(D.closed.filter(t => t.pay === 'Borç').reduce((x, t) => x + sum(t), 0))} (ciroda değil)</small>` : ''}</td><td class="n"><b>${tl(D.closed.filter(t => t.pay !== 'Borç').reduce((x, t) => x + sum(t), 0))}</b></td><td></td></tr>` : '<tr><td colspan="4" class="empty">Bu gün kapanan adisyon yok.</td></tr>');
-  if (!clDay) { $('clDay').value = ds(new Date()); $('clDay').max = ds(new Date()); }
+  if (!clDay) { $('clDay').value = ds(new Date()); $('clDay').max = ds(new Date()); } else if (document.activeElement !== $('clDay')) $('clDay').value = clDay;
 
   renderKasa();
   renderAdv();
@@ -427,11 +427,11 @@ const lowStock = () => { const L = (D.products || []).filter(p => p.stock < 3); 
 // Günlük kasa: avans düşülmez (avans yalnızca haftalık kalandan düşer)
 const dayCash = r => r.cash_net + (r.adv_cash || 0);
 function renderKasa() {
-  const r = D.dayRep, c = D.closing;
-  $('dayBox').innerHTML = `<div class="dh"><div><h3>Bugün · ${esc(kisaT(D.today))}</h3><p class="note" style="margin:2px 0 0">${c ? `Gün kapatıldı (${esc(fmtT(c.closed_at))}). Bu güne adisyon ve gider eklenemez.` : 'Gün sonunda kasayı sayıp günü kapatın.'}</p></div>
+  const r = D.dayRep, c = D.closing, gD = exDay || D.today, gT = gD === D.today;
+  $('dayBox').innerHTML = `<div class="wnav" style="margin:0 0 10px"><button class="chip" type="button" data-exd="-1" aria-label="Önceki gün">‹</button><span>${gT ? 'Bugün' : esc(kisaT(gD))}</span><button class="chip" type="button" data-exd="1" aria-label="Sonraki gün" ${gT ? 'disabled' : ''}>›</button></div><div class="dh"><div><h3>${gT ? 'Bugün' : esc(pd(gD).toLocaleDateString('tr-TR', { weekday: 'long' }))} · ${esc(kisaT(gD))}</h3><p class="note" style="margin:2px 0 0">${c ? `Gün kapatıldı (${esc(fmtT(c.closed_at))}). Bu güne adisyon ve gider eklenemez.` : 'Gün sonunda kasayı sayıp günü kapatın.'}</p></div>
     ${c ? `<button class="btn ghost sm" style="color:var(--ink)" data-reopen>Günü yeniden aç</button>` : `<button class="btn" data-closeday>Günü kapat</button>`}</div>
     <div class="kpis" style="margin:14px 0 0"><div class="kpi"><span>Ciro</span><b>${tl(r.total)}</b><span>${r.tickets} adisyon${r.urun ? ` · hizmet ${tl(r.total - r.urun)} · 🛍 ürün ${tl(r.urun)}` : ''}</span></div><div class="kpi"><span>Nakit</span><b>${tl(r.cash)}</b></div><div class="kpi"><span>Kart</span><b>${tl(r.card)}</b></div>${r.havale ? `<div class="kpi"><span>Havale</span><b>${tl(r.havale)}</b><span>kasada değil</span></div>` : ''}<div class="kpi"><span>Gider</span><b>${tl(r.exp_total)}</b></div><div class="kpi hi"><span>Kalan (ciro − gider)</span><b class="${r.total - r.exp_total < 0 ? 'down' : ''}">${tl(r.total - r.exp_total)}</b></div><div class="kpi"><span>Kasada olması gereken nakit</span><b>${tl(dayCash(r))}</b></div></div>
-    ${r.staff.some(x => x.total || x.urun) ? `<h4 style="margin:16px 0 6px">Çalışanlar · bugün</h4>${staffTbl(r.staff.filter(x => x.total || x.urun || x.tickets).map(x => ({ n: ilk(x.name), hz: x.total, ur: x.urun || 0, k: x.tickets })))}${payTbl(r.staff.map(payRow), { cash: dayCash(r), ek: r.exp_card || 0, eh: r.exp_havale || 0, cp: cepIn(D.today, D.today), lbl: 'bugün' })}` : ''}
+    ${r.staff.some(x => x.total || x.urun) ? `<h4 style="margin:16px 0 6px">Çalışanlar · ${gT ? 'bugün' : esc(kisaT(gD))}</h4>${staffTbl(r.staff.filter(x => x.total || x.urun || x.tickets).map(x => ({ n: ilk(x.name), hz: x.total, ur: x.urun || 0, k: x.tickets })))}${payTbl(r.staff.map(payRow), { cash: dayCash(r), ek: r.exp_card || 0, eh: r.exp_havale || 0, cp: cepIn(gD, gD), lbl: gT ? 'bugün' : kisaT(gD) })}` : ''}
     ${r.adv_total ? `<p class="note" style="margin:10px 0 0">Bugün yazılan avans: <b>${tl(r.adv_total)}</b> — günlük kasadan düşülmez, haftalık kalandan düşer.</p>` : ''}
     ${r.debt || r.debt_in ? `<p class="note" style="margin:10px 0 0">Bugün borç yazılan: <b>${tl(r.debt)}</b> (ciroda ve kasada yok) · Bugün tahsil edilen borç: <b>${tl(r.debt_in)}</b> (ciroya ve kasaya girdi)</p>` : ''}
     ${(bkLast() ?? 99) >= 7 ? `<p class="note" style="margin:10px 0 0">💾 ${bkLast() === null ? 'Henüz yedek indirilmedi.' : `Son yedek ${bkLast()} gün önce.`} Ayarlar sekmesinden <b>Yedek indir</b>.</p>` : ''}
@@ -1035,16 +1035,16 @@ function bind() {
       await refresh(); return;
     }
     if (e.target.closest('[data-closeday]')) {
-      const r = D.dayRep, fxl = fxDue(D.today).filter(x => !x.done);
+      const r = D.dayRep, gD = exDay || D.today, fxl = fxDue(gD).filter(x => !x.done);
       if (fxl.length && !window.confirm(`Bugün yazılmamış sabit gider var:\n${fxl.map(x => `• ${x.f.name} ${tl(x.f.amount)}`).join('\n')}\n\nYine de günü kapatmak istiyor musunuz? (Vazgeç deyip Giderler'den yazabilirsiniz.)`)) return;
-      if (!window.confirm(`Bugünü kapatıyorsunuz.\n\nCiro: ${tl(r.total)} (nakit ${tl(r.cash)}, kart ${tl(r.card)}${r.havale ? `, havale ${tl(r.havale)}` : ''})\nGider: ${tl(r.exp_total)}\nKasada olması gereken nakit: ${tl(dayCash(r))}${r.adv_total ? `\n(Bugünkü avans ${tl(r.adv_total)} haftalık hesaptan düşer.)` : ''}\n\nKapatınca bugüne adisyon ve gider eklenemez. Devam edilsin mi?`)) return;
-      try { await must(sb.rpc('close_day', {})); flash = { title: 'Gün kapatıldı.', note: `Ciro ${tl(r.total)} · Gider ${tl(r.exp_total)} · Kasada olması gereken nakit ${tl(dayCash(r))}` }; }
+      if (!window.confirm(`${gD === D.today ? 'Bugünü' : kisaT(gD) + ' gününü'} kapatıyorsunuz.\n\nCiro: ${tl(r.total)} (nakit ${tl(r.cash)}, kart ${tl(r.card)}${r.havale ? `, havale ${tl(r.havale)}` : ''})\nGider: ${tl(r.exp_total)}\nKasada olması gereken nakit: ${tl(dayCash(r))}${r.adv_total ? `\n(Bugünkü avans ${tl(r.adv_total)} haftalık hesaptan düşer.)` : ''}\n\nKapatınca bugüne adisyon ve gider eklenemez. Devam edilsin mi?`)) return;
+      try { await must(sb.rpc('close_day', { p_day: gD })); flash = { title: 'Gün kapatıldı.', note: `Ciro ${tl(r.total)} · Gider ${tl(r.exp_total)} · Kasada olması gereken nakit ${tl(dayCash(r))}` }; }
       catch (err) { flash = { title: 'Gün kapatılamadı', note: errText(err), err: true }; }
       await refresh(); scrollTo({ top: 0, behavior: 'smooth' }); return;
     }
     if (e.target.closest('[data-reopen]')) {
       if (!window.confirm('Gün yeniden açılsın mı? Adisyon ve gider eklenebilir hale gelir; işiniz bitince tekrar kapatın.')) return;
-      try { await must(sb.rpc('reopen_day', { p_day: D.today })); } catch (err) { flash = { title: 'Açılamadı', note: errText(err), err: true }; }
+      try { await must(sb.rpc('reopen_day', { p_day: exDay || D.today })); } catch (err) { flash = { title: 'Açılamadı', note: errText(err), err: true }; }
       await refresh(); return;
     }
     const dex = e.target.closest('[data-delex]');
@@ -1055,7 +1055,7 @@ function bind() {
       await refresh(); return;
     }
     const exd = e.target.closest('[data-exd]');
-    if (exd) { exDay = addD(exDay || D.today, +exd.dataset.exd); if (exDay >= D.today) exDay = null; edEx = null; await refresh(); return; }
+    if (exd) { exDay = addD(exDay || D.today, +exd.dataset.exd); if (exDay >= D.today) exDay = null; edEx = null; clDay = exDay; $('exD').value = exDay || D.today; edTk = null; $('tkEd').innerHTML = ''; await refresh(); return; }
     const ede = e.target.closest('[data-edex]');
     if (ede) { edEx = ede.dataset.edex; renderExList(); $('xeA')?.focus(); return; }
     if (e.target.closest('[data-exx]')) { edEx = null; renderExList(); return; }
@@ -1239,7 +1239,7 @@ function bind() {
   };
   $('aTk').addEventListener('submit', e => { e.preventDefault(); openTk(null); });
   $('clDay').addEventListener('change', () => { clDay = $('clDay').value || null; $('tkEd').innerHTML = ''; edTk = null; refresh(); });
-  $('exLD').addEventListener('change', () => { const v = $('exLD').value; exDay = v && v < D.today ? v : null; edEx = null; refresh(); });
+  $('exLD').addEventListener('change', () => { const v = $('exLD').value; exDay = v && v < D.today ? v : null; edEx = null; clDay = exDay; $('exD').value = exDay || D.today; refresh(); });
   $('catAdd').addEventListener('click', async () => {
     const n = $('catNew').value.trim(), msg = t => { $('catMsg').textContent = t; };
     if (!n) return msg('Kategori adını yazın.');
