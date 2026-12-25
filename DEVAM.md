@@ -175,3 +175,8 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - "Elinde": gelir (nakit→money_acct.cash, kart→card, havale→havale_acct) − ödediği gider/avans (nakit→cash, kart→`card_exp`, havale→`hav_exp`). Belirtilmeyen varsa devir gösterilmez, uyarı çıkar; hepsi belliyse "Ay sonu devri: X → Y tutar".
 - Uyarı: aylık sabit gider (Kira) ay içinde yazılmadıysa veya ayda hiç "Maaş ve prim" yoksa.
 - Ayarlar → Para ve giderler: "Kartla ödenen gider/avans", "Havaleyle ödenen gider/avans" seçimleri (canlı: ikisi de "ortak" — yarı yarıya düşülür). moneyBox da bunları düşer.
+
+## Ödeyen ve Kredi kartı sekmesi (25 Ara 2026)
+- Gider ve avans formunda "Ödeyen": otomatik (Nakit→kasa, Kart/Havale→ortak) ya da "Kenan'da / Gökhan'da biriken paradan". Ortak seçilince pay='Cepten', payer=staff_id (DB kısıtı: Cepten ⇔ payer dolu). Kasa/kart/havale toplamlarına girmez, toplam gidere girer.
+- Para kimde (gün/hafta) ve Aylık özet "Elinde" hesabı Cepten kayıtları ödeyenden düşer (`D.cep`, `cepIn`).
+- Ciro → "Kredi kartı" sekmesi (`renderKart`, `kO`, `cardPer`): pay='Kart' gider+avans, ekstre dönemine göre. Kesim günü sekmeden seçilir, `settings.money_acct.cut` (0 = ay sonu). Ekstre ödemesi gider yazılmaz.

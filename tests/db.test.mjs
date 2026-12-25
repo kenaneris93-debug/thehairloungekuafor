@@ -773,6 +773,22 @@ console.log('\nSadakat (5. gelişte hediye)');
   ok(r2.earned === (r2.weekly_wage || 0) + Math.round(r2.ciro * 0.6), 'Ciro payı %60 hesaplanır ' + JSON.stringify(r2));
   ok(!!(await fails_('authenticated', MERT, `select * from week_pay(current_date)`, [])), 'Çalışan haftalık ödeme tablosunu göremez');
 }
+
+// Cepten: ortağın kendi cebinden ödediği gider kasadan düşmez, toplam gidere girer
+{
+  const d = '2031-03-04';
+  const b = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [d])).rows[0].r;
+  ok(!!(await fails_('authenticated', ADMIN, `insert into expenses(day, amount, category, note, pay) values ($1, 500, 'Malzeme', 'x', 'Cepten')`, [d])), 'Cepten giderde ödeyen zorunlu');
+  ok(!!(await fails_('authenticated', ADMIN, `insert into expenses(day, amount, category, note, pay, payer) values ($1, 500, 'Malzeme', 'x', 'Nakit', $2)`, [d, mert])), 'Nakitte ödeyen yazılmaz');
+  await as('authenticated', ADMIN, `insert into expenses(day, amount, category, note, pay, payer) values ($1, 500, 'Malzeme', 'cepten test', 'Cepten', $2)`, [d, mert]);
+  const a = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [d])).rows[0].r;
+  ok(a.exp_total - b.exp_total === 500 && a.exp_cash === b.exp_cash && a.exp_card === b.exp_card && a.exp_havale === b.exp_havale && a.cash_net === b.cash_net, 'Cepten gider: toplama girer, kasa/kart/havaleye girmez');
+  await as('authenticated', ADMIN, `insert into advances(staff_id, day, amount, pay, payer) values ($1, $2, 300, 'Cepten', $3)`, [emre, d, mert]);
+  const c = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [d])).rows[0].r;
+  ok(c.cash_net === b.cash_net, 'Cepten avans kasadan düşmez');
+  await as('authenticated', ADMIN, `delete from expenses where note = 'cepten test'`);
+  await as('authenticated', ADMIN, `delete from advances where pay = 'Cepten'`);
+}
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

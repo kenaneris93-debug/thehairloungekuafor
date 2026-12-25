@@ -2711,3 +2711,15 @@ alter table public.expenses add column if not exists fixed_id text check (fixed_
 
 -- PARA KİMDE: nakit (kasa) ve kart ödemeleri hangi ortakta toplanıyor ({cash: staff_id, card: staff_id})
 alter table public.settings add column if not exists money_acct jsonb not null default '{}';
+
+-- ÖDEYEN: ortak kendi cebinden ödediyse pay = 'Cepten', payer = o ortak (kasa/kart/havale hesaplarına girmez, toplam gidere girer)
+alter table public.expenses add column if not exists payer uuid references public.staff(id);
+alter table public.advances add column if not exists payer uuid references public.staff(id);
+alter table public.expenses drop constraint if exists expenses_pay_check;
+alter table public.expenses add constraint expenses_pay_check check (pay in ('Nakit','Kart','Havale','Cepten'));
+alter table public.advances drop constraint if exists advances_pay_check;
+alter table public.advances add constraint advances_pay_check check (pay in ('Nakit','Kart','Havale','Cepten'));
+alter table public.expenses drop constraint if exists expenses_payer_check;
+alter table public.expenses add constraint expenses_payer_check check ((pay = 'Cepten') = (payer is not null));
+alter table public.advances drop constraint if exists advances_payer_check;
+alter table public.advances add constraint advances_payer_check check ((pay = 'Cepten') = (payer is not null));
