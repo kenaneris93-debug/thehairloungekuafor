@@ -200,3 +200,4 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - DB: card_spends, staff_contacts (yalnızca admin), week_closings/month_closings + close_week/reopen_week/close_month/reopen_month; day_closed() artık kapalı hafta/ayı da kilitli sayar; reopen_day kapalı hafta/ayda hata verir. 23 Ara 1.050 ₺ kart gideri card_spends'e taşındı (yedek: scratchpad kart_exp_yedek.json).
 - Kapanış penceresi (dialog#kDlg): özet tablo, kapattıktan sonra WhatsApp: ortaklara (giriş yapan hariç) özet, haftada ücretli çalışana hakediş. Telefonlar Ayarlar → Çalışanlar (data-ph).
 - Kapanış penceresi sıkı (tek ekrana sığar); gider listesi ve Gün gün ciro kendi içinde kayar (360/440px); Ayarlar'dan Sabit giderler bölümü kaldırıldı (fixed_exp zaten boştu).
+- Kapalı haftadaki/aydaki gün: Bugün sekmesinde 'Haftayı yeniden aç' düğmesi (data-kreup) ve açıklama; yeniden açma hatası düğmenin altında (kCloseE).

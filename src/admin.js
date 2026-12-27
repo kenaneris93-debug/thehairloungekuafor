@@ -399,7 +399,7 @@ const kRows = r => [['Ciro', r.total], ['Nakit', r.cash], ['Havale', r.havale ||
 function renderKasa() {
   const K = D.K, r = K.rep, N = kName(), L = kLock(), locked = !!(L.own || L.up);
   const nav = `<div class="wnav" style="margin:0 0 10px"><button class="chip" type="button" data-kn="-1" aria-label="Önceki ${KN[sub][2]}">‹</button><span>${esc(N.range)}</span><button class="chip" type="button" data-kn="1" aria-label="Sonraki ${KN[sub][2]}" ${N.cur ? 'disabled' : ''}>›</button></div>`;
-  const lockNote = L.own ? `<p class="note" style="margin:2px 0 0">🔒 ${KN[sub][0]} kapatıldı (${esc(fmtT(L.own.closed_at))}). Adisyon ve gider eklenemez.</p>`
+  const lockNote = L.own && !L.up ? `<p class="note" style="margin:2px 0 0">🔒 ${KN[sub][0]} kapatıldı (${esc(fmtT(L.own.closed_at))}). Adisyon ve gider eklenemez.</p>`
     : L.up ? `<p class="note" style="margin:2px 0 0">🔒 Bu ${KN[sub][2]} kapalı bir ${L.up === 'ay' ? 'ayda' : 'haftada'}. Değişiklik için önce o ${L.up === 'ay' ? 'ayı' : 'haftayı'} yeniden açın.</p>` : '';
   if (!r) { $('kHead').innerHTML = nav + `<h3>${esc(N.title)}</h3><p class="err">Kasa bilgisi yüklenemedi. Yenile'ye basın.</p>`; }
   else $('kHead').innerHTML = nav + `<h3>${esc(N.title)}</h3>${lockNote}
@@ -452,9 +452,11 @@ function renderKasa() {
 
   // Kapat / yeniden aç
   const n = KN[sub];
-  $('kClose').innerHTML = `<h3>${n[0]} sonu</h3>` + (L.own
-    ? `<p class="note" style="margin:0 0 10px">🔒 ${n[0]} kapatıldı (${esc(fmtT(L.own.closed_at))}).</p><div class="btns"><button class="btn" type="button" data-ksum>Özet ve WhatsApp</button><button class="btn ghost sm" type="button" style="color:var(--ink)" data-kre>${n[1]} yeniden aç</button></div>`
-    : L.up ? `<p class="note">Bu ${n[2]} kapalı bir ${L.up === 'ay' ? 'ayda' : 'haftada'}; ayrıca kapatmaya gerek yok.</p>`
+  const upN = L.up === 'ay' ? KN.ay : KN.hafta;
+  $('kClose').innerHTML = `<h3>${n[0]} sonu</h3>` + (L.up
+    ? `<p class="note" style="margin:0 0 10px">🔒 Bu ${n[2]}, kapatılmış bir ${upN[2]}${L.up === 'ay' ? 'da' : 'da'} (${esc(L.up === 'ay' ? ayAdi(D.K.f) : kisaT(monday(pd(D.K.f))) + ' – ' + kisaT(addD(monday(pd(D.K.f)), 6)))}). Değişiklik yapmak için önce ${upN[1].toLocaleLowerCase('tr-TR')} yeniden açın.</p>${L.own ? `<button class="btn" type="button" data-ksum style="margin-bottom:8px">Özet ve WhatsApp</button> ` : ''}<button class="btn ghost sm" type="button" style="color:var(--ink)" data-kreup="${L.up}">${upN[1]} yeniden aç</button><p class="err" id="kCloseE"></p>`
+    : L.own
+    ? `<p class="note" style="margin:0 0 10px">🔒 ${n[0]} kapatıldı (${esc(fmtT(L.own.closed_at))}).</p><div class="btns"><button class="btn" type="button" data-ksum>Özet ve WhatsApp</button><button class="btn ghost sm" type="button" style="color:var(--ink)" data-kre>${n[1]} yeniden aç</button></div><p class="err" id="kCloseE"></p>`
     : `${D.open.length ? `<p class="warn">${D.open.length} açık adisyon var. Kapatmadan önce Randevular sekmesinden kapatın.</p>` : `<p class="note" style="margin:0 0 10px">Kapatınca özet tablo gösterilir; ${n[2]} kilitlenir ve WhatsApp'tan gönderebilirsiniz.</p>`}
       <button class="btn" type="button" data-kcl ${D.open.length || !r ? 'disabled' : ''}>${n[1]} kapat</button>`);
 }
@@ -973,7 +975,15 @@ function bind() {
       if (!window.confirm(`${KN[sub][1]} yeniden açılsın mı? Adisyon ve gider eklenebilir hale gelir; işiniz bitince tekrar kapatın.`)) return;
       const f = D.K.f;
       try { await must(sub === 'bugun' ? sb.rpc('reopen_day', { p_day: f }) : sub === 'hafta' ? sb.rpc('reopen_week', { p_monday: f }) : sb.rpc('reopen_month', { p_month: f })); }
-      catch (err) { flash = { title: 'Açılamadı', note: errText(err), err: true }; }
+      catch (err) { $('kCloseE').textContent = 'Açılamadı: ' + errText(err); return; }
+      await refresh(); return;
+    }
+    const kup = e.target.closest('[data-kreup]');
+    if (kup) {
+      const ay = kup.dataset.kreup === 'ay', f = D.K.f;
+      if (!window.confirm(`${ay ? 'Ay' : 'Hafta'} yeniden açılsın mı? Günlerin kendi kapanışı (Günü kapat) olduğu gibi kalır; gerekiyorsa o günü ayrıca açarsınız.`)) return;
+      try { await must(ay ? sb.rpc('reopen_month', { p_month: f.slice(0, 8) + '01' }) : sb.rpc('reopen_week', { p_monday: monday(pd(f)) })); }
+      catch (err) { $('kCloseE').textContent = 'Açılamadı: ' + errText(err); return; }
       await refresh(); return;
     }
     const kad = e.target.closest('[data-kadel]');
