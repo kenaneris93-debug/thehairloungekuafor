@@ -2723,3 +2723,116 @@ alter table public.expenses drop constraint if exists expenses_payer_check;
 alter table public.expenses add constraint expenses_payer_check check ((pay = 'Cepten') = (payer is not null));
 alter table public.advances drop constraint if exists advances_payer_check;
 alter table public.advances add constraint advances_payer_check check ((pay = 'Cepten') = (payer is not null));
+
+-- KASA YENİDEN: kredi kartı takibi, hafta/ay kilidi, çalışan telefonu
+-- Kredi kartı harcamaları yalnızca takip içindir: gider, kâr ve kasa hesaplarına girmez.
+create table if not exists public.card_spends (
+  id uuid primary key default gen_random_uuid(),
+  day date not null default salon_today(),
+  amount int not null check (amount > 0),
+  note text not null default '' check (length(note) <= 200),
+  created_at timestamptz not null default now(),
+  created_by uuid default auth.uid()
+);
+create index if not exists card_spends_day on public.card_spends(day);
+alter table public.card_spends enable row level security;
+drop policy if exists card_spends_admin on public.card_spends;
+create policy card_spends_admin on public.card_spends for all using (is_admin()) with check (is_admin());
+
+-- Gider kategorisi artık sorulmuyor
+alter table public.expenses alter column category set default 'Diğer';
+
+-- Çalışan telefonları (yalnızca yönetim görür; müşteri sitesi ve çalışan paneli göremez)
+create table if not exists public.staff_contacts (
+  staff_id uuid primary key references public.staff(id) on delete cascade,
+  phone text not null default '' check (length(phone) <= 30)
+);
+alter table public.staff_contacts enable row level security;
+drop policy if exists staff_contacts_admin on public.staff_contacts;
+create policy staff_contacts_admin on public.staff_contacts for all using (is_admin()) with check (is_admin());
+revoke all on public.staff_contacts from anon;
+
+-- Hafta ve ay kapanışı: kapalı haftanın/ayın her günü kilitli sayılır
+create table if not exists public.week_closings (
+  week date primary key,
+  closed_at timestamptz not null default now(),
+  closed_by uuid,
+  totals jsonb not null
+);
+create table if not exists public.month_closings (
+  month date primary key,
+  closed_at timestamptz not null default now(),
+  closed_by uuid,
+  totals jsonb not null
+);
+alter table public.week_closings enable row level security;
+alter table public.month_closings enable row level security;
+drop policy if exists week_closings_read on public.week_closings;
+create policy week_closings_read on public.week_closings for select using (is_admin());
+drop policy if exists month_closings_read on public.month_closings;
+create policy month_closings_read on public.month_closings for select using (is_admin());
+
+create or replace function public.day_closed(p_day date) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from day_closings where day = p_day)
+      or exists (select 1 from week_closings where week = date_trunc('week', p_day)::date)
+      or exists (select 1 from month_closings where month = date_trunc('month', p_day)::date);
+$$;
+
+create or replace function public.close_week(p_monday date) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare m date := date_trunc('week', p_monday)::date; n int; r jsonb;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if m > salon_today() then raise exception 'İleri bir hafta kapatılamaz'; end if;
+  if exists (select 1 from week_closings where week = m) then raise exception 'Bu hafta zaten kapatıldı'; end if;
+  select count(*) into n from tickets where status = 'open';
+  if n > 0 then raise exception 'Açık adisyon var (%). Önce kapatın veya silin.', n; end if;
+  r := period_report(m, m + 6);
+  insert into week_closings(week, closed_by, totals) values (m, auth.uid(), r);
+  return r;
+end $$;
+
+create or replace function public.reopen_week(p_monday date) returns void
+language plpgsql security definer set search_path = public as $$
+declare m date := date_trunc('week', p_monday)::date;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if exists (select 1 from month_closings where month in (date_trunc('month', m)::date, date_trunc('month', m + 6)::date)) then
+    raise exception 'Bu hafta kapalı bir aya düşüyor; önce ayı yeniden açın'; end if;
+  delete from week_closings where week = m;
+end $$;
+
+create or replace function public.close_month(p_month date) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare m date := date_trunc('month', p_month)::date; n int; r jsonb;
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if m > salon_today() then raise exception 'İleri bir ay kapatılamaz'; end if;
+  if exists (select 1 from month_closings where month = m) then raise exception 'Bu ay zaten kapatıldı'; end if;
+  select count(*) into n from tickets where status = 'open';
+  if n > 0 then raise exception 'Açık adisyon var (%). Önce kapatın veya silin.', n; end if;
+  r := period_report(m, (m + interval '1 month' - interval '1 day')::date);
+  insert into month_closings(month, closed_by, totals) values (m, auth.uid(), r);
+  return r;
+end $$;
+
+create or replace function public.reopen_month(p_month date) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  delete from month_closings where month = date_trunc('month', p_month)::date;
+end $$;
+
+-- Günü yeniden açmak, kapalı haftayı/ayı açmaz
+create or replace function public.reopen_day(p_day date) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if exists (select 1 from month_closings where month = date_trunc('month', p_day)::date) then raise exception 'Bu ay kapatıldı; önce ayı yeniden açın'; end if;
+  if exists (select 1 from week_closings where week = date_trunc('week', p_day)::date) then raise exception 'Bu hafta kapatıldı; önce haftayı yeniden açın'; end if;
+  delete from day_closings where day = p_day;
+end $$;
+
+revoke execute on function public.close_week(date), public.reopen_week(date), public.close_month(date), public.reopen_month(date) from public, anon;
+grant execute on function public.close_week(date), public.reopen_week(date), public.close_month(date), public.reopen_month(date) to authenticated;

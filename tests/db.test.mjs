@@ -789,6 +789,35 @@ console.log('\nSadakat (5. gelişte hediye)');
   await as('authenticated', ADMIN, `delete from expenses where note = 'cepten test'`);
   await as('authenticated', ADMIN, `delete from advances where pay = 'Cepten'`);
 }
+
+// Kasa: kart takibi, hafta/ay kilidi, çalışan telefonu
+{
+  const d = '2026-05-06', m = '2026-05-04', ay = '2026-05-01';
+  await db.query(`delete from ticket_items where ticket_id in (select id from tickets where status = 'open')`); await db.query(`delete from tickets where status = 'open'`);
+  const b = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [d])).rows[0].r;
+  await as('authenticated', ADMIN, `insert into card_spends(day, amount, note) values ($1, 700, 'kart test')`, [d]);
+  const a = (await as('authenticated', ADMIN, `select period_report($1,$1) r`, [d])).rows[0].r;
+  ok(a.exp_total === b.exp_total && a.cash_net === b.cash_net, 'Kart harcaması gidere ve kasaya girmez');
+  ok(!!(await fails_('authenticated', MERT, `insert into card_spends(day, amount) values ($1, 5)`, [d])) || (await as('authenticated', MERT, `select count(*)::int n from card_spends`)).rows[0].n === 0, 'Çalışan kart harcamasını göremez/yazamaz');
+  await as('authenticated', ADMIN, `insert into expenses(day, amount, note) values ($1, 100, 'kategorisiz')`, [d]);
+  ok((await db.query(`select category from expenses where note = 'kategorisiz'`)).rows[0].category === 'Diğer', 'Kategori boşsa Diğer');
+  await as('authenticated', ADMIN, `select close_week($1)`, [m]);
+  ok(!!(await fails_('authenticated', ADMIN, `insert into expenses(day, amount, note) values ($1, 100, 'kilit')`, [d])), 'Kapalı haftaya gider eklenemez');
+  ok(!!(await fails_('authenticated', ADMIN, `select close_week($1)`, [m])), 'Hafta iki kez kapatılamaz');
+  ok(!!(await fails_('authenticated', ADMIN, `select reopen_day($1)`, [d])), 'Kapalı haftada gün tek başına açılamaz');
+  ok(!!(await fails_('authenticated', MERT, `select reopen_week($1)`, [m])), 'Çalışan haftayı açamaz');
+  await as('authenticated', ADMIN, `select reopen_week($1)`, [m]);
+  await as('authenticated', ADMIN, `insert into expenses(day, amount, note) values ($1, 100, 'kilit')`, [d]);
+  ok(true, 'Hafta açılınca gider eklenir');
+  await as('authenticated', ADMIN, `select close_month($1)`, [ay]);
+  ok(!!(await fails_('authenticated', ADMIN, `delete from expenses where note = 'kilit'`)), 'Kapalı ayda gider silinemez');
+  ok(!!(await fails_('authenticated', ADMIN, `select reopen_week($1)`, [m])), 'Kapalı aydaki hafta açılamaz');
+  await as('authenticated', ADMIN, `select reopen_month($1)`, [ay]);
+  await as('authenticated', ADMIN, `delete from expenses where note in ('kilit','kategorisiz')`);
+  await as('authenticated', ADMIN, `insert into staff_contacts(staff_id, phone) values ($1, '05550000000')`, [mert]);
+  ok((await as('authenticated', MERT, `select count(*)::int n from staff_contacts`)).rows[0].n === 0, 'Çalışan telefonları göremez');
+  ok(!!(await fails_('anon', null, `select * from staff_contacts`)) || (await as('anon', null, `select count(*)::int n from staff_contacts`)).rows[0].n === 0, 'Ziyaretçi telefonları göremez');
+}
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);

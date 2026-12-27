@@ -203,3 +203,9 @@ table.dk td,table.dk th{padding:6px 2px}
 @media(max-width:380px){table.dk{font-size:11px}table.dk td,table.dk th{padding:6px 1px}}
 table.dk td.n,table.dk th.n{padding-left:5px}
 @media(max-width:380px){table.dk td.n,table.dk th.n{padding-left:3px}table.dk tr.dk-t th{font-size:10.5px}}
+/* Kasa */
+.hva.ksum{margin:12px 0 0}.hva.ksum .prow{padding:7px 0;border-bottom:1px solid rgba(0,0,0,.06);font-size:16px}.hva.ksum .prow:last-child{border-bottom:0}
+.hva.ksum .prow.hi{font-size:18px}.hva.ksum .prow.hi b{font:600 20px Jost,system-ui,sans-serif}
+dialog.kdlg{border:0;border-radius:18px;padding:18px;width:min(460px,94vw);max-height:90vh;overflow:auto;background:var(--card,#fff);color:var(--ink)}
+dialog.kdlg::backdrop{background:rgba(0,0,0,.45)}
+table.ksum{width:100%;font-size:15px}table.ksum td{padding:6px 4px}table.ksum th.ksh{padding:12px 4px 4px;font-size:13px;color:var(--mut);text-align:left;border-bottom:1px solid var(--line)}
