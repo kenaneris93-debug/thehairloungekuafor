@@ -465,7 +465,7 @@ function renderExList(locked) {
   if (!E) { $('exList').innerHTML = '<p class="err">Giderler yüklenemedi. Yenile\'ye basın.</p>'; return; }
   if (edEx && !E.some(e => e.id === edEx)) edEx = null;
   const cols = 4, P = D.partners || [];
-  $('exList').innerHTML = E.length ? '<div class="scroll"><table>' + E.map(e => e.id === edEx
+  $('exList').innerHTML = E.length ? '<div class="scroll" style="max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:12px"><table>' + E.map(e => e.id === edEx
     ? `<tr><td colspan="${cols}"><div class="tk" style="margin:0"><div class="grid2" style="gap:0 12px">
         <div><label for="xeA">Tutar (₺)</label><input id="xeA" inputmode="numeric" value="${e.amount}" autocomplete="off"></div>
         <div><label for="xeN">Açıklama</label><input id="xeN" maxlength="200" value="${esc(e.note || '')}" autocomplete="off"></div>
@@ -800,7 +800,6 @@ function renderSettings() {
     <label style="margin-top:12px">Sayılan hizmetler</label>
     <div class="chips">${D.services.map(v => `<label class="chk lyv"><input type="checkbox" data-sv="${v.id}:loyalty" ${v.loyalty ? 'checked' : ''}><span>${esc(v.name)}</span></label>`).join('')}</div>
   </div>
-  ${fxBox()}
   <div class="box" data-grp="para"><h3>💼 Para ve havale hesapları</h3>
     <p class="note" style="margin:0 0 10px">Para kimde toplanıyor? Raporlardaki "Para kimde" kutusu buna göre hesaplanır.</p>
     ${[['cash', 'Nakit (kasa)'], ['card', 'Kart ödemeleri'], ['card_exp', 'Kartla ödenen gider/avans'], ['hav_exp', 'Havaleyle ödenen gider/avans']].map(([k, l]) => `<div class="hvs"><span>${l}</span><select data-ma="${k}" aria-label="${l} kimde"><option value="">Seçin</option>${k.endsWith('_exp') ? `<option value="ortak" ${MA()[k] === 'ortak' ? 'selected' : ''}>Ortak (yarı yarıya)</option>` : ''}${D.staff.filter(y => y.active).map(y => `<option value="${y.id}" ${MA()[k] === y.id ? 'selected' : ''}>${esc(ilk(y.name))}${k.endsWith('_exp') ? '' : "'da"}</option>`).join('')}</select></div>`).join('')}
