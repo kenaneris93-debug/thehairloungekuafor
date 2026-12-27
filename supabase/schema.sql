@@ -2836,3 +2836,16 @@ end $$;
 
 revoke execute on function public.close_week(date), public.reopen_week(date), public.close_month(date), public.reopen_month(date) from public, anon;
 grant execute on function public.close_week(date), public.reopen_week(date), public.close_month(date), public.reopen_month(date) to authenticated;
+
+-- YORUM LİNKİ: 1. ve 4. gelişte link, diğer gelişlerde linksiz teşekkür
+alter table public.settings add column if not exists thanks_tpl text not null default 'Merhaba {ad}, bugün bizi tercih ettiğiniz için teşekkür ederiz. Bir sonraki randevunuzu dilediğiniz zaman thehairloungekuafor.com üzerinden alabilirsiniz. The Hair Lounge';
+-- Müşterinin kapanmış adisyon sayısı (bu adisyon dahil)
+create or replace function public.visit_count(p_phone text)
+returns int language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  if phone_key(p_phone) is null then return 0; end if;
+  return (select count(*) from tickets where status = 'closed' and phone_key(phone) = phone_key(p_phone));
+end $$;
+revoke execute on function public.visit_count(text) from public, anon;
+grant execute on function public.visit_count(text) to authenticated;

@@ -20,6 +20,9 @@ const RG = { pr: null, dk: null };
 const SUBS = [['bugun', 'Bugün'], ['hafta', 'Bu hafta'], ['ay', 'Bu ay']];
 
 const stName = id => (D.staff.find(s => s.id === id) || { name: '?' }).name;
+// Yorum linki 1. ve 4. gelişte; diğer gelişlerde linksiz teşekkür
+const REVIEW_AT = [1, 4];
+const thanksFor = t => (D.settings.thanks_tpl || '').replace('{ad}', hitap(t.customer_name));
 const msgFor = t => (D.settings.msg_tpl || '').replace('{ad}', hitap(t.customer_name)).replace('{link}', D.settings.review_link || '');
 const okMsg = a => `Merhaba ${hitap(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} için ${a.service_name} randevunuz onaylandı (berber: ${stName(a.staff_id)}). The Hair Lounge, ${D.settings.addr}`;
 const cxMsg = a => `Merhaba ${hitap(a.customer_name)}, ${fmtD(a.day)} saat ${hm(a.at)} randevunuz iptal edilmiştir. Yeni bir saat için bize yazabilirsiniz. The Hair Lounge`;
@@ -29,7 +32,10 @@ const closedFlash = (t, pay) => {
   return t.consent && t.phone ? { title, text: msgFor(t), phone: t.phone } : { title, note: t.phone ? 'Müşterinin mesaj izni yok; memnuniyet mesajı gönderilmeyecek.' : 'Telefon girilmedi; memnuniyet mesajı gönderilemez.' };
 };
 // Kapanış bildirimi + memnuniyet mesajına sadakat satırı (adisyon kapandıktan sonraki duruma göre)
-const closedFlashL = async (t, pay) => { const f = closedFlash(t, pay); if (f.text) f.text += await loyLine(f.phone, !!(t.gift || t.ticket_items?.some(i => i.gift))); return f; };
+const closedFlashL = async (t, pay) => { const f = closedFlash(t, pay);
+  if (f.text) { let n = 0; try { n = await must(sb.rpc('visit_count', { p_phone: f.phone })); } catch { n = 0; }
+    if (n && !REVIEW_AT.includes(n)) { f.text = thanksFor(t); f.title += ` · ${n}. geliş, yorum linki yok`; } else if (n) f.title += ` · ${n}. geliş`; }
+  if (f.text) f.text += await loyLine(f.phone, !!(t.gift || t.ticket_items?.some(i => i.gift))); return f; };
 const bt = ph => { const k = phoneKey(ph); return k && D.debt?.has(k) ? debtTag(D.debt.get(k), tl) : ''; };
 let edTk = null, edHost = 'tkEd';
 // Borç defteri: açık düzeltme paneli (müşteri anahtarı) ve detayı
@@ -768,6 +774,8 @@ function renderSettings() {
     ${inp('map_url', 'Google Haritalar linki')}
     ${inp('review_link', 'Google yorum linki')}
     <label for="s-msg_tpl">Memnuniyet mesajı ({ad} ve {link} otomatik dolar)</label><textarea id="s-msg_tpl" data-k="msg_tpl" rows="5">${esc(sl.msg_tpl || '')}</textarea>
+    <p class="note">Yorum linkli mesaj müşterinin 1. ve 4. gelişinde gider. Diğer gelişlerde aşağıdaki teşekkür mesajı gider.</p>
+    <label for="s-thanks_tpl">Teşekkür mesajı ({ad} otomatik dolar)</label><textarea id="s-thanks_tpl" data-k="thanks_tpl" rows="3">${esc(sl.thanks_tpl || '')}</textarea>
     ${inp('ga_id', 'Google Analytics ölçüm kimliği (G-XXXXXXX; boşsa ölçüm kapalı)', 'autocapitalize="characters" placeholder="G-…"')}
     <h3 style="margin-top:22px">Salon çalışma saatleri</h3>
     ${(sl.hours || []).map((h, i) => `<div class="set h"><span>${DAYS[i]}</span><label class="chk" style="margin:0"><input type="checkbox" data-h="${i}:open" ${h.open ? 'checked' : ''} aria-label="${DAYS[i]} açık">Açık</label><input type="time" data-h="${i}:s" value="${esc(h.s)}" aria-label="${DAYS[i]} açılış"><input type="time" data-h="${i}:e" value="${esc(h.e)}" aria-label="${DAYS[i]} kapanış"></div>`).join('')}

@@ -818,6 +818,17 @@ console.log('\nSadakat (5. gelişte hediye)');
   ok((await as('authenticated', MERT, `select count(*)::int n from staff_contacts`)).rows[0].n === 0, 'Çalışan telefonları göremez');
   ok(!!(await fails_('anon', null, `select * from staff_contacts`)) || (await as('anon', null, `select count(*)::int n from staff_contacts`)).rows[0].n === 0, 'Ziyaretçi telefonları göremez');
 }
+// Yorum linki: geliş sayısı
+{
+  const ph = '0599 123 45 67';
+  ok((await as('authenticated', ADMIN, `select visit_count($1) n`, [ph])).rows[0].n === 0, 'Yeni müşteri 0 geliş');
+  await db.query(`insert into tickets(customer_name, phone, staff_id, status, pay, opened_at, closed_at) values ('Geliş Test', $1, $2, 'closed', 'Nakit', '2025-02-03 10:00+03', '2025-02-03 10:30+03'), ('Geliş Test', '+90 599 123 4567', $2, 'closed', 'Nakit', '2025-02-04 10:00+03', '2025-02-04 10:30+03'), ('Geliş Test', $1, $2, 'open', null, '2025-02-05 10:00+03', null)`, [ph, mert]);
+  ok((await as('authenticated', ADMIN, `select visit_count($1) n`, [ph])).rows[0].n === 2, 'Geliş sayısı kapanmış adisyonları sayar (numara biçimi fark etmez)');
+  ok(!!(await fails_('authenticated', MERT, `select visit_count($1)`, [ph])), 'Çalışan geliş sayısını çağıramaz');
+  ok(!!(await fails_('anon', null, `select visit_count($1)`, [ph])), 'Ziyaretçi geliş sayısını çağıramaz');
+  ok((await as('anon', null, `select thanks_tpl from settings`)).rows[0].thanks_tpl.includes('{ad}'), 'Teşekkür mesajı ayarı var');
+  await db.query(`delete from tickets where customer_name = 'Geliş Test'`);
+}
 console.log(fails ? `\n${fails} test başarısız` : '\nTüm testler geçti');
 await db.end();
 process.exit(fails ? 1 : 0);
