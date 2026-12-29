@@ -2877,3 +2877,24 @@ begin
 end $$;
 revoke execute on function public.debt_ticket_paid(uuid[]) from public, anon;
 grant execute on function public.debt_ticket_paid(uuid[]) to authenticated;
+
+-- MÜŞTERİ GEÇMİŞİ + BORÇ ÖDEMELERİ (kind = 'tahsilat')
+create or replace function public.customer_history(p_key text)
+returns table(kind text, ts timestamptz, day date, detail text, staff_id uuid, amount int, status text, pay text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    select 'adisyon', coalesce(t.closed_at, t.opened_at), null::date,
+      (select string_agg(i.service_name, ', ') from ticket_items i where i.ticket_id = t.id),
+      t.staff_id, (select coalesce(sum(i.price), 0) from ticket_items i where i.ticket_id = t.id)::int, t.status, t.pay
+    from tickets t where phone_key(t.phone) = p_key
+    union all
+    select 'randevu', a.created_at, a.day, a.service_name || ' · ' || to_char(a.at, 'HH24:MI'), a.staff_id, null, a.status, null
+    from appointments a where phone_key(a.phone) = p_key
+    union all
+    select 'tahsilat', d.paid_at, null::date, 'Borç ödemesi alındı',
+      (select a.staff_id from private.debt_alloc() a where a.pay_id = d.id limit 1), d.amount, 'closed', d.pay
+    from debt_payments d where d.key = p_key
+    order by 2 desc;
+end $$;

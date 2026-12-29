@@ -206,3 +206,4 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Yaklaşan onaylı randevular: borcu olan müşterinin adının yanında 'Borç X ₺' etiketi (bt).
 - Yaklaşan onaylı randevular: borçla kapanan adisyon ödendiyse '💰 Borç ödemesi alındı', kısmen ödendiyse 'X ödendi · kalan Y' (debt_ticket_paid RPC).
 - Yaklaşan randevular: randevu günü alınan eski borç ödemesi de satırda (dpLine, debt_payments key|gün). Randevusu listede olmayan müşterinin ödemesi yalnız Kapanan adisyonlarda görünür.
+- Müşteri geçmişi (customer_history) borç ödemelerini 'tahsilat' satırı olarak döndürür; Müşteriler kartında '💰 Borç ödemesi'. Canlı veri denetimi 29 Ara: borç/ödeme tutarlı; 26 Ara günü ve 21–27 Ara haftası yeniden açık bırakılmış; 0 ₺ iki adisyon (Efe 12 Ara, oğuzhan 24 Ara perma liste 4000).

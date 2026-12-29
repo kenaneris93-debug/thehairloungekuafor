@@ -329,6 +329,7 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok(!!(await fails_('authenticated', MERT, `select * from debt_paid_list($1,$1)`, [today])), 'Çalışan borç ödemesi listesini göremez');
   const dtp = (await as('authenticated', ADMIN, `select coalesce(sum(paid),0)::int s from debt_ticket_paid(array(select id from tickets where pay = 'Borç' and phone_key(phone) = '5328887766'))`)).rows[0].s;
   ok(dtp === price, 'Adisyon başına ödenen borç doğru');
+  ok((await as('authenticated', ADMIN, `select * from customer_history('5328887766')`)).rows.some(h => h.kind === 'tahsilat' && h.amount === price), 'Müşteri geçmişinde borç ödemesi görünür');
   ok(!!(await fails_('authenticated', MERT, `select * from debt_ticket_paid(array[]::uuid[])`)), 'Çalışan adisyon borç ödemesini göremez');
   const rr2 = (await as('authenticated', ADMIN, `select * from revenue_report(now() - interval '1 day')`)).rows.find(r => r.staff_id === me);
   ok(rr2.total === rr.total + price, 'Ciro sekmesinde berber cirosu tahsilatla artar');
