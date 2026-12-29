@@ -208,3 +208,4 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Yaklaşan randevular: randevu günü alınan eski borç ödemesi de satırda (dpLine, debt_payments key|gün). Randevusu listede olmayan müşterinin ödemesi yalnız Kapanan adisyonlarda görünür.
 - Müşteri geçmişi (customer_history) borç ödemelerini 'tahsilat' satırı olarak döndürür; Müşteriler kartında '💰 Borç ödemesi'. Canlı veri denetimi 29 Ara: borç/ödeme tutarlı; 26 Ara günü ve 21–27 Ara haftası yeniden açık bırakılmış; 0 ₺ iki adisyon (Efe 12 Ara, oğuzhan 24 Ara perma liste 4000).
 - Randevular sekmesi: 'Bugün alınan borç ödemeleri' kutusu (debt_paid_list bugün), yaklaşan randevuların üstünde; ödeme yoksa gizli.
+- Bugün alınan borç ödemeleri kutusu kapalı (details), başlıkta sayı; ödeme yoksa gizli.
