@@ -205,3 +205,4 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Kapanan adisyonlar: borç ödemeleri '💰 Borç ödemesi alındı' satırı olarak (debt_paid_list RPC; ad = o telefonun son adisyon adı, berber = debt_alloc). Özet satırında adet ve toplam; ciro hesabı değişmedi.
 - Yaklaşan onaylı randevular: borcu olan müşterinin adının yanında 'Borç X ₺' etiketi (bt).
 - Yaklaşan onaylı randevular: borçla kapanan adisyon ödendiyse '💰 Borç ödemesi alındı', kısmen ödendiyse 'X ödendi · kalan Y' (debt_ticket_paid RPC).
+- Yaklaşan randevular: randevu günü alınan eski borç ödemesi de satırda (dpLine, debt_payments key|gün). Randevusu listede olmayan müşterinin ödemesi yalnız Kapanan adisyonlarda görünür.
