@@ -53,7 +53,7 @@ async function loadKasa(today) {
   const { f, t, te } = kPer(today), dkr = RG.dk || [f, te];
   const tkSel = '*,ticket_items(*)';
   const q = (x, d = null) => must(x).catch(() => d);
-  const [rep, dCl, wCl, mCl, ex, cepE, cepA, adv, card, prep, wpay, daily, dkAdv, closed] = await Promise.all([
+  const [rep, dCl, wCl, mCl, ex, cepE, cepA, adv, card, prep, wpay, daily, dkAdv, closed, dpaid] = await Promise.all([
     q(sb.rpc('period_report', { p_from: f, p_to: te })),
     q(sb.from('day_closings').select('day,closed_at').gte('day', addD(f, -6)).lte('day', addD(t, 6)), []),
     q(sb.from('week_closings').select('week,closed_at').gte('week', addD(monday(pd(f)), -7)).lte('week', t), []),
@@ -68,10 +68,11 @@ async function loadKasa(today) {
     sub !== 'bugun' ? q(sb.rpc('daily_report', { p_from: dkr[0], p_to: dkr[1] })) : null,
     sub !== 'bugun' ? q(sb.from('advances').select('staff_id,amount').gte('day', dkr[0]).lte('day', dkr[1]), []) : [],
     q(sb.from('tickets').select(tkSel).eq('status', 'closed').gte('closed_at', pd(f).toISOString()).lt('closed_at', pd(addD(t, 1)).toISOString()).order('closed_at', { ascending: false })),
+    q(sb.rpc('debt_paid_list', { p_from: f, p_to: t }), []),
   ]);
   D.K = { f, t, te, rep, dCl, wCl, mCl, ex, adv, card, dkr };
   D.cep = [...(cepE || []), ...(cepA || [])];
-  D.prep = prep; D.wpay = wpay; D.daily = daily; D.dkAdv = dkAdv; D.closed = closed || [];
+  D.prep = prep; D.wpay = wpay; D.daily = daily; D.dkAdv = dkAdv; D.closed = closed || []; D.dpaid = dpaid || [];
 }
 // Kilit durumu: seçili dönemin kendi kapanışı ve onu kapsayan hafta/ay kapanışı
 function kLock() {
@@ -489,9 +490,12 @@ function renderExList(locked) {
 function renderClosed() {
   const L = D.closed, N = kName(), withDay = sub !== 'bugun';
   $('clH').textContent = `Kapanan adisyonlar · ${N.lbl}`;
-  const paid = L.filter(t => t.pay !== 'Borç'), debt = L.filter(t => t.pay === 'Borç');
-  $('clSum').innerHTML = `${L.length} adisyon · ödenen toplam <b>${tl(paid.reduce((x, t) => x + sum(t), 0))}</b>${debt.length ? ` · borç ${tl(debt.reduce((x, t) => x + sum(t), 0))} (ciroda değil)` : ''}. Yanlış girileni <b>Düzelt</b> ile değiştirin.`;
-  $('closedTbl').innerHTML = `<tr><th>${withDay ? 'Gün' : 'Saat'}</th><th>Müşteri</th><th class="n">Tutar</th><th></th></tr>` + (L.length ? L.map(t => {
+  const paid = L.filter(t => t.pay !== 'Borç'), debt = L.filter(t => t.pay === 'Borç'), DP = D.dpaid || [];
+  $('clSum').innerHTML = `${L.length} adisyon · ödenen toplam <b>${tl(paid.reduce((x, t) => x + sum(t), 0))}</b>${debt.length ? ` · borç ${tl(debt.reduce((x, t) => x + sum(t), 0))} (ciroda değil)` : ''}${DP.length ? ` · 💰 borç ödemesi alındı: ${DP.length} adet, <b>${tl(DP.reduce((x, p) => x + p.amount, 0))}</b> (ciroya girdi)` : ''}. Yanlış girileni <b>Düzelt</b> ile değiştirin.`;
+  const tm = x => withDay ? `${esc(fmtT(x).split(' ').slice(0, -1).join(' '))}<br><small class="note">${esc(fmtT(x).split(' ').pop())}</small>` : esc(fmtT(x).split(' ').pop());
+  const rows = [...L.map(t => ({ at: t.closed_at, t })), ...DP.map(p => ({ at: p.paid_at, p }))].sort((a, b) => new Date(b.at) - new Date(a.at));
+  $('closedTbl').innerHTML = `<tr><th>${withDay ? 'Gün' : 'Saat'}</th><th>Müşteri</th><th class="n">Tutar</th><th></th></tr>` + (rows.length ? rows.map(({ t, p }) => {
+    if (p) return `<tr><td style="white-space:nowrap">${tm(p.paid_at)}</td><td>${esc(p.name || 'Müşteri')}<br><small class="note" style="color:#1c7a43;font-weight:600">💰 Borç ödemesi alındı</small>${(p.staff_ids || []).length ? `<br><small class="note">${esc(p.staff_ids.map(id => ilk(stName(id))).join(', '))}</small>` : ''}</td><td class="n">${tl(p.amount)}<br><small class="note">${esc(p.pay)}</small></td><td></td></tr>`;
     const lt = t.ticket_items.reduce((a, i) => a + i.list_price, 0);
     return `<tr><td style="white-space:nowrap">${withDay ? `${esc(fmtT(t.closed_at).split(' ').slice(0, -1).join(' '))}<br><small class="note">${esc(fmtT(t.closed_at).split(' ').pop())}</small>` : esc(fmtT(t.closed_at).split(' ').pop())}</td><td>${esc(t.customer_name)}${t.pay === 'Borç' ? '<span class="debt">Borç</span>' : ''}<br><small class="note">${esc(ilk(stName(t.staff_id)))}</small></td><td class="n">${tl(sum(t))}<br><small class="note">${esc(t.pay || '')}${lt !== sum(t) ? ` · liste ${tl(lt)}` : ''}</small></td><td><button class="btn sm ghost" style="color:var(--ink)" data-edtk="${t.id}">Düzelt</button>${t.edited_at ? '<br><span class="note">düzeltildi</span>' : ''}${!withDay ? `<br>${t.consent && t.phone ? `<a href="${esc(wa(t.phone, msgFor(t)))}" target="_blank" rel="noopener" style="font-size:13px">Mesaj gönder</a>` : '<span class="note" style="font-size:12px">izin yok</span>'}` : ''}</td></tr>`;
   }).join('') : '<tr><td colspan="4" class="empty">Bu dönemde kapanan adisyon yok.</td></tr>');

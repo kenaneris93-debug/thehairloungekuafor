@@ -202,3 +202,4 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Kapanış penceresi sıkı (tek ekrana sığar); gider listesi ve Gün gün ciro kendi içinde kayar (360/440px); Ayarlar'dan Sabit giderler bölümü kaldırıldı (fixed_exp zaten boştu).
 - Kapalı haftadaki/aydaki gün: Bugün sekmesinde 'Haftayı yeniden aç' düğmesi (data-kreup) ve açıklama; yeniden açma hatası düğmenin altında (kCloseE).
 - Yorum linki yalnızca 1. ve 4. gelişte (REVIEW_AT, visit_count RPC = kapanmış adisyon sayısı, telefon anahtarıyla); diğer gelişlerde settings.thanks_tpl (linksiz teşekkür). Not: db testindeki 'Adisyon bugünkü randevuya bağlanır' (23:00) gece yarısından sonra çakışma verip düşebilir; saatle ilgili, eski.
+- Kapanan adisyonlar: borç ödemeleri '💰 Borç ödemesi alındı' satırı olarak (debt_paid_list RPC; ad = o telefonun son adisyon adı, berber = debt_alloc). Özet satırında adet ve toplam; ciro hesabı değişmedi.

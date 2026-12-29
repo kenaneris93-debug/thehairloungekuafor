@@ -324,6 +324,9 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok(mid.total === before.total + price && mid.net === before.net + price, 'Tahsilat o günün cirosuna girer');
   const ms = mid.staff.find(x => x.id === me), bs = before.staff.find(x => x.id === me);
   ok(ms.total === bs.total + price, 'Tahsilat borcu yazılan berberin cirosuna girer');
+  const dpl = (await as('authenticated', ADMIN, `select * from debt_paid_list($1,$1)`, [today])).rows.find(r => r.amount === price);
+  ok(dpl && dpl.name && dpl.staff_ids.includes(me), 'Borç ödemesi listede müşteri adı ve berberiyle görünür');
+  ok(!!(await fails_('authenticated', MERT, `select * from debt_paid_list($1,$1)`, [today])), 'Çalışan borç ödemesi listesini göremez');
   const rr2 = (await as('authenticated', ADMIN, `select * from revenue_report(now() - interval '1 day')`)).rows.find(r => r.staff_id === me);
   ok(rr2.total === rr.total + price, 'Ciro sekmesinde berber cirosu tahsilatla artar');
   const myc = (await as('authenticated', MERT, `select coalesce(sum(amount),0)::int s from my_collections(now() - interval '1 day')`)).rows[0].s;

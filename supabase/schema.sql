@@ -2849,3 +2849,20 @@ begin
 end $$;
 revoke execute on function public.visit_count(text) from public, anon;
 grant execute on function public.visit_count(text) to authenticated;
+
+-- BORÇ ÖDEMESİ LİSTESİ: Kapanan adisyonlar listesinde "Borç ödemesi alındı" satırları
+create or replace function public.debt_paid_list(p_from date, p_to date)
+returns table(id uuid, paid_at timestamptz, amount int, pay text, name text, staff_ids uuid[])
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    select d.id, d.paid_at, d.amount, d.pay,
+           (select t.customer_name from tickets t where phone_key(t.phone) = d.key order by t.opened_at desc limit 1),
+           (select array_agg(distinct a.staff_id) from private.debt_alloc() a where a.pay_id = d.id)
+      from debt_payments d
+     where (d.paid_at at time zone 'Europe/Istanbul')::date between p_from and p_to
+     order by d.paid_at desc;
+end $$;
+revoke execute on function public.debt_paid_list(date, date) from public, anon;
+grant execute on function public.debt_paid_list(date, date) to authenticated;
