@@ -36,6 +36,10 @@ const closedFlashL = async (t, pay) => { const f = closedFlash(t, pay);
   if (f.text) { let n = 0; try { n = await must(sb.rpc('visit_count', { p_phone: f.phone })); } catch { n = 0; }
     if (n && !REVIEW_AT.includes(n)) { f.text = thanksFor(t); f.title += ` · ${n}. geliş, yorum linki yok`; } else if (n) f.title += ` · ${n}. geliş`; }
   if (f.text) f.text += await loyLine(f.phone, !!(t.gift || t.ticket_items?.some(i => i.gift))); return f; };
+// Borçla kapanan randevu adisyonu: ödendiyse "Borç ödemesi alındı", kısmen ödendiyse kalan
+const tpDebt = p => !p || p.pay !== 'Borç' || !p.paid ? '' : p.paid >= p.tot
+  ? '<br><small class="note" style="color:#1c7a43;font-weight:600">💰 Borç ödemesi alındı</small>'
+  : `<br><small class="note" style="color:#1c7a43;font-weight:600">💰 ${tl(p.paid)} ödendi · kalan ${tl(p.tot - p.paid)}</small>`;
 const bt = ph => { const k = phoneKey(ph); return k && D.debt?.has(k) ? debtTag(D.debt.get(k), tl) : ''; };
 let edTk = null, edHost = 'tkEd';
 // Borç defteri: açık düzeltme paneli (müşteri anahtarı) ve detayı
@@ -116,9 +120,11 @@ async function load(sh = shared()) {
   D.cx = [...cxToday.map(a => ({ a, kind: 'iptal' })), ...nsToday.map(a => ({ a, kind: 'gelmedi' }))];
   D.ns = new Map(nsc.map(r => [r.key, r.n]));
   const ids = approved.map(a => a.id);
-  const tkRows = ids.length ? await must(sb.from('tickets').select('appointment_id,status,pay,ticket_items(price)').in('appointment_id', ids)) : [];
+  const tkRows = ids.length ? await must(sb.from('tickets').select('id,appointment_id,status,pay,ticket_items(price)').in('appointment_id', ids)) : [];
   const tkSt = new Map(tkRows.map(t => [t.appointment_id, t.status]));
-  D.tkPay = new Map(tkRows.map(t => [t.appointment_id, { pay: t.pay, tot: (t.ticket_items || []).reduce((a, i) => a + i.price, 0) }]));
+  const bIds = tkRows.filter(t => t.pay === 'Borç').map(t => t.id);
+  const bPaid = new Map(bIds.length ? (await sb.rpc('debt_ticket_paid', { p_ids: bIds })).data?.map(r => [r.ticket_id, r.paid]) || [] : []);
+  D.tkPay = new Map(tkRows.map(t => [t.appointment_id, { pay: t.pay, tot: (t.ticket_items || []).reduce((a, i) => a + i.price, 0), paid: bPaid.get(t.id) || 0 }]));
   const paid = new Set(tkSt.keys()); D.tkSt = tkSt;
   Object.assign(D, { settings, services, staff, pending, approved, open, paid });
   // Müşteriye gönderilmesi gereken WhatsApp mesajları (personelin yazdığı/değiştirdiği/iptal ettiği randevular)
@@ -296,7 +302,7 @@ function render() {
   renderAdv();
   $('msgs').innerHTML = D.msgs.length ? `<div class="box" style="margin-bottom:24px;border-color:#1c9e4f"><h3>Gönderilecek WhatsApp mesajları <span class="badge">${D.msgs.length}</span></h3><p class="note" style="margin:0 0 10px">Personelin yazdığı, değiştirdiği veya iptal ettiği randevular. Salon telefonundan gönderin.</p>` +
     D.msgs.map(({ a, kind }) => `<div class="tk"><header><b>${esc(a.customer_name)}</b><span class="tag">${kind === 'iptal' ? 'İptal bilgisi' : 'Randevu bilgisi'}</span></header><p style="margin:6px 0" class="note">${esc(fmtD(a.day))} ${esc(hm(a.at))} · ${esc(a.service_name)} · ${esc(stName(a.staff_id))} · ${esc(a.phone)}</p><div class="row"><a class="btn wa sm" data-wa1="${a.id}" data-wkind="${kind}" href="${esc(wa(a.phone, kind === 'iptal' ? cxMsg(a) : okMsg(a)))}" target="_blank" rel="noopener">WhatsApp'ta gönder</a><button class="btn ghost sm" style="color:var(--ink)" data-waskip="${a.id}" data-wkind="${kind}">Gönderme</button></div></div>`).join('') + '</div>' : '';
-  $('upc').innerHTML = D.approved.length ? '<div class="scroll"><table><tr><th>Gün</th><th>Saat</th><th>Müşteri</th><th>Hizmet</th><th>Berber</th><th></th></tr>' + D.approved.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td class="n">${esc(hm(a.at))}</td><td>${esc(a.customer_name)}${bt(a.phone)}<br><span class="note">${esc(a.phone)}</span></td><td>${esc(a.service_name)}</td><td>${esc(stName(a.staff_id))}</td><td style="white-space:nowrap">${D.paid.has(a.id) ? (D.tkSt.get(a.id) === 'closed' ? `<span class="tag">Tamamlandı ✓</span><br><span class="note">${esc(D.tkPay.get(a.id)?.pay || '')} · ${tl(D.tkPay.get(a.id)?.tot || 0)}</span>` : '<span class="tag">Adisyon açık</span>') : `<button class="btn sm" data-coa="${a.id}" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button> <button class="x" data-cancel="${a.id}" aria-label="Randevuyu iptal et">✕</button>`}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Onaylı randevu yok.</p>';
+  $('upc').innerHTML = D.approved.length ? '<div class="scroll"><table><tr><th>Gün</th><th>Saat</th><th>Müşteri</th><th>Hizmet</th><th>Berber</th><th></th></tr>' + D.approved.map(a => `<tr><td style="white-space:nowrap">${esc(fmtD(a.day))}</td><td class="n">${esc(hm(a.at))}</td><td>${esc(a.customer_name)}${bt(a.phone)}<br><span class="note">${esc(a.phone)}</span></td><td>${esc(a.service_name)}</td><td>${esc(stName(a.staff_id))}</td><td style="white-space:nowrap">${D.paid.has(a.id) ? (D.tkSt.get(a.id) === 'closed' ? `<span class="tag">Tamamlandı ✓</span><br><span class="note">${esc(D.tkPay.get(a.id)?.pay || '')} · ${tl(D.tkPay.get(a.id)?.tot || 0)}</span>${tpDebt(D.tkPay.get(a.id))}` : '<span class="tag">Adisyon açık</span>') : `<button class="btn sm" data-coa="${a.id}" style="background:#1d7a3c;color:#fff">Adisyonu kapat</button> <button class="x" data-cancel="${a.id}" aria-label="Randevuyu iptal et">✕</button>`}</td></tr>`).join('') + '</table></div>' : '<p class="empty">Onaylı randevu yok.</p>';
 
   renderBackup();
   if (tab === 'ayar' && !dirty.size && !$('ayar').contains(document.activeElement)) renderSettings();

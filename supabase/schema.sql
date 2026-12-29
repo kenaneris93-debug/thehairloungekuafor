@@ -2866,3 +2866,14 @@ begin
 end $$;
 revoke execute on function public.debt_paid_list(date, date) from public, anon;
 grant execute on function public.debt_paid_list(date, date) to authenticated;
+
+-- BORÇ ADİSYONU ÖDENEN: adisyon başına tahsil edilen borç (yaklaşan randevular listesinde "Borç ödemesi alındı")
+create or replace function public.debt_ticket_paid(p_ids uuid[])
+returns table(ticket_id uuid, paid int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query select a.ticket_id, sum(a.amount)::int from private.debt_alloc() a where a.ticket_id = any(p_ids) group by a.ticket_id;
+end $$;
+revoke execute on function public.debt_ticket_paid(uuid[]) from public, anon;
+grant execute on function public.debt_ticket_paid(uuid[]) to authenticated;
