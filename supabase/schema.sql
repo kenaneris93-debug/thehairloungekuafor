@@ -2898,3 +2898,19 @@ begin
     from debt_payments d where d.key = p_key
     order by 2 desc;
 end $$;
+
+-- HIZ: yaklaşan randevuların adisyon durumu tek istekte (durum, ödeme, tutar, ödenen borç)
+create or replace function public.appt_ticket_info(p_from date)
+returns table(appointment_id uuid, status text, pay text, tot int, paid int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Yetki yok'; end if;
+  return query
+    select t.appointment_id, t.status, t.pay,
+           (select coalesce(sum(i.price), 0) from ticket_items i where i.ticket_id = t.id)::int,
+           case when t.pay = 'Borç' then (select coalesce(sum(a.amount), 0) from private.debt_alloc() a where a.ticket_id = t.id) else 0 end::int
+      from tickets t join appointments ap on ap.id = t.appointment_id
+     where ap.status = 'approved' and ap.day >= p_from;
+end $$;
+revoke execute on function public.appt_ticket_info(date) from public, anon;
+grant execute on function public.appt_ticket_info(date) to authenticated;

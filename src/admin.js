@@ -89,14 +89,26 @@ function kLock() {
   return { own, up: mC ? 'ay' : wC ? 'hafta' : null };
 }
 
+// Nadiren değişen veriler (ayarlar, hizmetler, çalışanlar...) bir kez yüklenir; Yenile'ye basınca,
+// Ayarlar sekmesindeyken ya da 10 dakikada bir yeniden çekilir.
+const SC = { at: 0, stale: true, v: null };
+const loadStatic = () => Promise.all([
+  must(sb.from('settings').select('*').eq('id', 1).single()),
+  must(sb.from('services').select('*').eq('active', true).order('sort')),
+  must(sb.from('staff').select('*').order('sort')),
+  must(sb.from('staff_pay_settings').select('staff_id,partner')).catch(() => []),
+  must(sb.from('staff_contacts').select('staff_id,phone')).catch(() => []),
+  sb.auth.getSession().then(r => r.data?.session?.user?.id || null).catch(() => null),
+  must(sb.from('expense_categories').select('name').order('sort').order('name')).catch(() => []),
+]);
 async function load(sh = shared()) {
   const today = ds(new Date());
+  if (SC.stale || tab === 'ayar' || !SC.v || Date.now() - SC.at > 600e3) { SC.p = loadStatic(); SC.stale = false; SC.at = Date.now(); SC.v = null; }
+  const stP = SC.v ? Promise.resolve(SC.v) : SC.p.then(v => (SC.v = v));
   const mid = new Date(); mid.setHours(0, 0, 0, 0);
   const kasa = loadKasa(today);
-  const [settings, services, staff, pending, approved, open, cancelledSent, cxToday, nsToday, nsc, adv, dk, prods, lo, psets, phones, me, catRows] = await Promise.all([
-    must(sb.from('settings').select('*').eq('id', 1).single()),
-    must(sb.from('services').select('*').eq('active', true).order('sort')),
-    must(sb.from('staff').select('*').order('sort')),
+  const [[settings, services, staff, psets, phones, me, catRows], pending, approved, open, cancelledSent, cxToday, nsToday, nsc, adv, dk, prods, lo, tkInfo, dps, dpToday] = await Promise.all([
+    stP.catch(e => { SC.stale = true; throw e; }),
     must(sb.from('appointments').select('*').eq('status', 'pending').gte('day', today).order('day').order('at')),
     must(sb.from('appointments').select('*').eq('status', 'approved').gte('day', today).order('day').order('at')),
     must(sb.from('tickets').select('*,ticket_items(*)').eq('status', 'open').order('opened_at')),
@@ -108,10 +120,10 @@ async function load(sh = shared()) {
     sh.debt,
     must(sb.rpc('product_list')).catch(() => []),
     loyOpen(),
-    must(sb.from('staff_pay_settings').select('staff_id,partner')).catch(() => []),
-    must(sb.from('staff_contacts').select('staff_id,phone')).catch(() => []),
-    sb.auth.getUser().then(r => r.data?.user?.id || null).catch(() => null),
-    must(sb.from('expense_categories').select('name').order('sort').order('name')).catch(() => []),
+    // a) önceden sırayla bekleyen istekler artık aynı anda
+    must(sb.rpc('appt_ticket_info', { p_from: today })).catch(() => []),
+    must(sb.from('debt_payments').select('key,amount,pay,paid_at').gte('paid_at', pd(today).toISOString())).catch(() => []),
+    must(sb.rpc('debt_paid_list', { p_from: today, p_to: today })).catch(() => []),
   ]);
   D.today = today;
   await kasa;
@@ -121,16 +133,11 @@ async function load(sh = shared()) {
   D.debt = new Map(dk.map(r => [r.key, r.debt]));
   D.cx = [...cxToday.map(a => ({ a, kind: 'iptal' })), ...nsToday.map(a => ({ a, kind: 'gelmedi' }))];
   D.ns = new Map(nsc.map(r => [r.key, r.n]));
-  const ids = approved.map(a => a.id);
-  const tkRows = ids.length ? await must(sb.from('tickets').select('id,appointment_id,status,pay,ticket_items(price)').in('appointment_id', ids)) : [];
-  const tkSt = new Map(tkRows.map(t => [t.appointment_id, t.status]));
+  const tkSt = new Map(tkInfo.map(t => [t.appointment_id, t.status]));
   // Bu müşterinin randevu günü aldığımız borç ödemeleri (eski borçlar dahil): key|gün → [ödemeler]
-  const dps = ids.length ? (await sb.from('debt_payments').select('key,amount,pay,paid_at').gte('paid_at', pd(today).toISOString())).data || [] : [];
   D.dpDay = new Map(); for (const x of dps) { const k = x.key + '|' + ds(new Date(x.paid_at)); D.dpDay.set(k, [...(D.dpDay.get(k) || []), x]); }
-  D.dpToday = (await sb.rpc('debt_paid_list', { p_from: today, p_to: today })).data || [];
-  const bIds = tkRows.filter(t => t.pay === 'Borç').map(t => t.id);
-  const bPaid = new Map(bIds.length ? (await sb.rpc('debt_ticket_paid', { p_ids: bIds })).data?.map(r => [r.ticket_id, r.paid]) || [] : []);
-  D.tkPay = new Map(tkRows.map(t => [t.appointment_id, { pay: t.pay, tot: (t.ticket_items || []).reduce((a, i) => a + i.price, 0), paid: bPaid.get(t.id) || 0 }]));
+  D.dpToday = dpToday;
+  D.tkPay = new Map(tkInfo.map(t => [t.appointment_id, { pay: t.pay, tot: t.tot, paid: t.paid || 0 }]));
   const paid = new Set(tkSt.keys()); D.tkSt = tkSt;
   Object.assign(D, { settings, services, staff, pending, approved, open, paid });
   // Müşteriye gönderilmesi gereken WhatsApp mesajları (personelin yazdığı/değiştirdiği/iptal ettiği randevular)
@@ -924,7 +931,7 @@ function bind() {
     const L = fxRead(), i = +e.target.closest('.fxr').dataset.fxi; D.settings.fixed_exp = L;
     e.target.closest('.fxr').outerHTML = fxRow(L[i], i); document.querySelector(`#fxSet .fxr[data-fxi="${i}"]`).open = true; $('fxMsg').textContent = 'Kaydetmek için "Sabit giderleri kaydet"e basın.';
   });
-  $('refresh').onclick = refresh;
+  $('refresh').onclick = () => { SC.stale = true; return refresh(); };
   $('bkBtn').onclick = doBackup;
   $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return;
     if (tab === 'ayar' && b.dataset.tab !== 'ayar' && dirty.size) { if (!window.confirm('Ayarlarda kaydedilmemiş değişiklikler var. Kaydetmeden çıkılsın mı?')) return; discardAll(); }
@@ -983,9 +990,9 @@ function bind() {
       if (sub === 'bugun') { exDay = addD(exDay || today, n); if (exDay >= today) exDay = null; }
       else if (sub === 'hafta') { wk = addD(wk, 7 * n); if (wk > monday(new Date())) wk = monday(new Date()); }
       else { const [y, mo] = ayM.split('-').map(Number); ayM = ds(new Date(y, mo - 1 + n, 1)).slice(0, 7); if (ayM > today.slice(0, 7)) ayM = today.slice(0, 7); }
-      RG.dk = null; edEx = null; edTk = null; $('tkEd').innerHTML = ''; await refresh(); return;
+      RG.dk = null; edEx = null; edTk = null; $('tkEd').innerHTML = ''; await refreshKasa(); return;
     }
-    if (e.target.closest('[data-rngx]')) { RG.dk = null; await refresh(); return; }
+    if (e.target.closest('[data-rngx]')) { RG.dk = null; await refreshKasa(); return; }
     if (e.target.closest('[data-kdx]')) { $('kDlg').close(); return; }
     if (e.target.closest('[data-ksum]')) { kDialog('done'); return; }
     if (e.target.closest('[data-kcl]')) { kDialog('ask'); return; }
@@ -1023,7 +1030,7 @@ function bind() {
     const dkx = e.target.closest('[data-dkx]');
     if (dkx) { const x = document.querySelector(`[data-dkrow="${dkx.dataset.dkx}"]`); if (x) x.hidden = !x.hidden; return; }
     const sb1 = e.target.closest('[data-sb]');
-    if (sb1) { sub = sb1.dataset.sb; RG.dk = null; edEx = null; edTk = null; $('tkEd').innerHTML = ''; render(); await refresh(); return; }
+    if (sb1) { sub = sb1.dataset.sb; RG.dk = null; edEx = null; edTk = null; $('tkEd').innerHTML = ''; render(); await refreshKasa(); return; }
     const rgb = e.target.closest('[data-rng]');
     if (rgb) {
       const k = rgb.dataset.rng, f = $(k + 'F').value, t = $(k + 'T').value, err = m => { $(k + 'E').textContent = m; };
@@ -1031,7 +1038,7 @@ function bind() {
       if (f > t) return err('Başlangıç, bitişten sonra olamaz.');
       if (t > D.today) return err('Bitiş bugünden ileri olamaz.');
       if (k === 'dk' && (pd(t) - pd(f)) / 864e5 > 370) return err('Gün gün ciro en fazla 1 yıl gösterir.');
-      err(''); RG[k] = [f, t]; await refresh(); return;
+      err(''); RG[k] = [f, t]; await (k === 'dk' ? refreshKasa() : refresh()); return;
     }
     const pd1 = e.target.closest('[data-paid]');
     if (pd1) {
@@ -1386,6 +1393,15 @@ async function refreshOnce() {
     const [, calOk] = await Promise.all([load(sh), cal ? cal.fetch(sh) : false]);
     render(); if (calOk) cal.render();
   } catch (e) { flash = { title: 'Veriler yüklenemedi', note: errText(e), err: true }; render(); }
+}
+// b) Kasa'da sekme / ok / tarih aralığı: sadece Kasa verisi
+let kP = null, kAgain = false;
+function refreshKasa() {
+  if (rP) { rAgain = true; return rP; }
+  if (kP) { kAgain = true; return kP; }
+  kP = (async () => { do { kAgain = false; await wake(); try { await loadKasa(D.today); render(); } catch (e) { flash = { title: 'Veriler yüklenemedi', note: errText(e), err: true }; render(); } } while (kAgain); })()
+    .finally(() => { kP = null; });
+  return kP;
 }
 function refresh() {
   if (rP) { rAgain = true; return rP; }

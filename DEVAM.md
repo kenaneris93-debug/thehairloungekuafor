@@ -209,3 +209,4 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Müşteri geçmişi (customer_history) borç ödemelerini 'tahsilat' satırı olarak döndürür; Müşteriler kartında '💰 Borç ödemesi'. Canlı veri denetimi 29 Ara: borç/ödeme tutarlı; 26 Ara günü ve 21–27 Ara haftası yeniden açık bırakılmış; 0 ₺ iki adisyon (Efe 12 Ara, oğuzhan 24 Ara perma liste 4000).
 - Randevular sekmesi: 'Bugün alınan borç ödemeleri' kutusu (debt_paid_list bugün), yaklaşan randevuların üstünde; ödeme yoksa gizli.
 - Bugün alınan borç ödemeleri kutusu kapalı (details), başlıkta sayı; ödeme yoksa gizli.
+- HIZ (a,b,c): yaklaşan randevu adisyon durumu tek RPC (appt_ticket_info) ve borç sorguları ana Promise.all içinde; Kasa sekme/ok/gün gün aralığı yalnız loadKasa (refreshKasa); ayarlar/hizmetler/çalışanlar/ortaklık/telefon/kategori/kullanıcı önbellekte (SC) — Yenile, Ayarlar sekmesi ya da 10 dk sonra tazelenir. Ölçüm (150 ms gecikme taklidi): açılış 1216→558 ms, Kasa sekmesi 39→15 istek 1325→553 ms.

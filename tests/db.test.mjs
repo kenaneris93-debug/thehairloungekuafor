@@ -331,6 +331,7 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   ok(dtp === price, 'Adisyon başına ödenen borç doğru');
   ok((await as('authenticated', ADMIN, `select * from customer_history('5328887766')`)).rows.some(h => h.kind === 'tahsilat' && h.amount === price), 'Müşteri geçmişinde borç ödemesi görünür');
   ok(!!(await fails_('authenticated', MERT, `select * from debt_ticket_paid(array[]::uuid[])`)), 'Çalışan adisyon borç ödemesini göremez');
+  ok(!!(await fails_('authenticated', MERT, `select * from appt_ticket_info(current_date)`)), 'Çalışan randevu adisyon özetini göremez');
   const rr2 = (await as('authenticated', ADMIN, `select * from revenue_report(now() - interval '1 day')`)).rows.find(r => r.staff_id === me);
   ok(rr2.total === rr.total + price, 'Ciro sekmesinde berber cirosu tahsilatla artar');
   const myc = (await as('authenticated', MERT, `select coalesce(sum(amount),0)::int s from my_collections(now() - interval '1 day')`)).rows[0].s;
@@ -378,6 +379,8 @@ ok(!!(await fails_('anon', null, `select request_appointment('S P','0555 999 88 
   const a = (await as('authenticated', MERT, `select save_appointment(null,'Bağlanan Bey','0532 404 50 60',$1,$2,$3,'23:00',false) id`, [svc, me, today])).rows[0].id;
   const t = (await as('authenticated', MERT, `select open_ticket('Bağlanan Bey','+90 532 404 50 60',false,$1) id`, [JSON.stringify([{ service_id: svc }])])).rows[0].id;
   ok((await db.query(`select appointment_id from tickets where id=$1`, [t])).rows[0].appointment_id === a, 'Adisyon aynı telefonlu bugünkü randevuya bağlanır');
+  { const ai = (await as('authenticated', ADMIN, `select * from appt_ticket_info($1)`, [today])).rows.find(r => r.appointment_id === a);
+    ok(ai && ai.status === 'open' && ai.tot > 0, 'Yaklaşan randevu adisyon özeti (durum, tutar) tek sorguda gelir'); }
   const t2 = (await as('authenticated', MERT, `select open_ticket('Bağlanan Bey','0532 404 50 60',false,$1) id`, [JSON.stringify([{ service_id: svc }])])).rows[0].id;
   ok((await db.query(`select appointment_id from tickets where id=$1`, [t2])).rows[0].appointment_id === null, 'İkinci adisyon aynı randevuya bağlanmaz');
 }
