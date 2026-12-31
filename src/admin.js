@@ -611,14 +611,11 @@ function renderDokum() {
 // AYLIK ÖZET: kâr = ciro − gider − çalışan avansı (ortak avansı kârı düşürmez, ortağın payından düşer).
 // Ortak payı yarı yarıya; "Para kimde" ile karşılaştırıp ay sonu devrini hesaplar.
 // Ödeyen seçimi: ortaklar (kendi cebinden). Seçilince Nakit/Kart/Havale yerine tek "cepten" düğmesi
+// Avans ödeme şekli: gider formundaki gibi (kasadan nakit / ortağın elindeki kasa parası)
 function payerOpts() {
-  for (const k of ['av']) {
-    const s = $(k + 'W'), v = s.value, P = D.partners || [];
-    s.innerHTML = '<option value="">Salon parası (kasa, kredi kartı, havale)</option>' + P.map(id => `<option value="${id}" ${id === v ? 'selected' : ''}>${esc(ilk(stName(id)))}'a gelen paradan (POS, havale)</option>`).join('');
-    const on = !!s.value;
-    document.querySelectorAll(`[data-${k === 'ex' ? 'exp' : 'av'}]:not([data-${k === 'ex' ? 'exp' : 'av'}="Cepten"])`).forEach(b => { b.hidden = on; });
-    $(k + 'Wb').hidden = !on; if (on) $(k + 'Wb').textContent = `${ilk(stName(s.value))}'a gelen paradan`;
-  }
+  const s = $('avW'), cur = s.value, P = D.partners || [];
+  s.innerHTML = `<option value="Nakit">Kasadan nakit çıkışı</option>` + P.map(id => `<option value="Cepten:${id}">${esc(bulE(ilk(stName(id))))} kasa parası</option>`).join('');
+  if ([...s.options].some(o => o.value === cur)) s.value = cur;
 }
 
 // Kredi kartı: ekstre dönemindeki kartla yazılan gider ve avanslar (yeni kayıt girilmez, Giderler'den gelir)
@@ -715,6 +712,7 @@ function renderAdv() {
   const act = D.staff.filter(x => x.active), cur = $('avS').value;
   $('avS').innerHTML = '<option value="">Çalışan seçin</option>' + act.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
   if (!$('avD').value) { $('avD').value = D.today; $('avD').max = D.today; }
+  payerOpts();
   const avThis = avWk === monday(new Date()), avLbl = `${kisaT(avWk)} – ${kisaT(addD(avWk, 6))}`;
   $('avMon').textContent = avThis ? 'Bu hafta' : avLbl;
   document.querySelector('[data-avm="1"]').disabled = avThis;
@@ -1280,7 +1278,6 @@ function bind() {
     busyTk = false;
   };
   $('aTk').addEventListener('submit', e => { e.preventDefault(); openTk(null); });
-  document.addEventListener('change', e => { if (e.target.matches('[data-payer]')) payerOpts(); });
   $('exF').addEventListener('submit', async e => {
     e.preventDefault();
     const amount = num($('exA').value), note = $('exN').value.trim(), msg = t => { $('exMsg').textContent = t; $('exMsg').dataset.ok = '1'; };
@@ -1309,16 +1306,14 @@ function bind() {
   });
   $('avF').addEventListener('submit', async e => {
     e.preventDefault();
-    const pay = e.submitter?.dataset.av || 'Nakit', amount = num($('avA').value), sid = $('avS').value, msg = t => { $('avMsg').textContent = t; };
+    const [pay, payer = null] = $('avW').value.split(':'), amount = num($('avA').value), sid = $('avS').value, msg = t => { $('avMsg').textContent = t; };
     if (!sid) return msg('Çalışanı seçin.');
     if (!amount) return msg('Tutarı girin.');
     const day = $('avD').value || D.today;
-    const payer = pay === 'Cepten' ? $('avW').value || null : null;
-    if (pay === 'Cepten' && !payer) return msg('Ödeyeni seçin.');
     if (!window.confirm(`${stName(sid)} çalışanına ${tl(amount)} avans (${payLbl({ pay, payer })}) yazılsın mı?`)) return;
     try {
       await must(sb.from('advances').insert({ staff_id: sid, amount, pay, payer, note: $('avN').value.trim(), day }));
-      $('avA').value = ''; $('avN').value = ''; msg(`${stName(sid)}: ${tl(amount)} avans (${payLbl({ pay, payer })}) eklendi.`); $('avW').value = ''; payerOpts();
+      $('avA').value = ''; $('avN').value = ''; msg(`${stName(sid)}: ${tl(amount)} avans (${payLbl({ pay, payer })}) eklendi.`); $('avW').value = 'Nakit';
       avWk = monday(pd(day)); document.activeElement?.blur?.(); await refresh();
     } catch (err) { msg('Eklenemedi: ' + errText(err)); }
   });

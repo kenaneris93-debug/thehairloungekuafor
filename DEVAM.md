@@ -210,3 +210,4 @@ Kenan, Gökhan ve Şadet'in telefonlarının her birinde:
 - Randevular sekmesi: 'Bugün alınan borç ödemeleri' kutusu (debt_paid_list bugün), yaklaşan randevuların üstünde; ödeme yoksa gizli.
 - Bugün alınan borç ödemeleri kutusu kapalı (details), başlıkta sayı; ödeme yoksa gizli.
 - HIZ (a,b,c): yaklaşan randevu adisyon durumu tek RPC (appt_ticket_info) ve borç sorguları ana Promise.all içinde; Kasa sekme/ok/gün gün aralığı yalnız loadKasa (refreshKasa); ayarlar/hizmetler/çalışanlar/ortaklık/telefon/kategori/kullanıcı önbellekte (SC) — Yenile, Ayarlar sekmesi ya da 10 dk sonra tazelenir. Ölçüm (150 ms gecikme taklidi): açılış 1216→558 ms, Kasa sekmesi 39→15 istek 1325→553 ms.
+- Avans formu: gider gibi tek 'Ödeme şekli' seçimi (Kasadan nakit çıkışı / X'daki kasa parası), tek 'Avans ekle' düğmesi; Kart/Havale seçenekleri kaldırıldı (eski kayıtlar aynen). Eski 'Ödeyen' listesi ortakları hiç göstermiyordu (payerOpts çağrılmıyordu).
